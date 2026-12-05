@@ -4,14 +4,49 @@
     {
       "name": "lectern",
       "runtimeExecutable": "mise",
-      "runtimeArgs": ["run", "run"],
+      "runtimeArgs": [
+        "run",
+        "run"
+      ],
       "port": 8080
     },
     {
       "name": "lectern-demo",
       "runtimeExecutable": "mise",
-      "runtimeArgs": ["exec", "--", "go", "run", "./cmd/lectern", "serve", "-data-dir", "./data/demo", "-listen", ":8081"],
+      "runtimeArgs": [
+        "exec",
+        "--",
+        "go",
+        "run",
+        "./cmd/lectern",
+        "serve",
+        "-data-dir",
+        "./data/demo",
+        "-listen",
+        ":8081"
+      ],
       "port": 8081
+    },
+    {
+      "name": "lectern-chrome",
+      "runtimeExecutable": "mise",
+      "runtimeArgs": [
+        "exec",
+        "--",
+        "go",
+        "run",
+        "./cmd/lectern",
+        "serve",
+        "-data-dir",
+        "./data/chrome",
+        "-listen",
+        ":8093",
+        "-log-format",
+        "text",
+        "-chrome-url",
+        "http://127.0.0.1:9222"
+      ],
+      "port": 8093
     }
   ]
 }

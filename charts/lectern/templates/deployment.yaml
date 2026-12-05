@@ -68,6 +68,10 @@ spec:
             - name: LECTERN_TRUSTED_PROXIES
               value: {{ join "," . | quote }}
             {{- end }}
+            {{- with .Values.chromeURL }}
+            - name: LECTERN_CHROME_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- if .Values.database.existingSecret.name }}
             - name: LECTERN_DB
               valueFrom:

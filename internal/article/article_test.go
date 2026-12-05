@@ -1,6 +1,7 @@
 package article_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,6 +50,9 @@ func newSite(t *testing.T) *site {
 			_, _ = w.Write(png)
 		case r.URL.Path == "/missing.png":
 			http.NotFound(w, r)
+		case r.URL.Path == "/shell":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, `<html><head><title>App</title></head><body><div id="app"></div><script src="/app.js"></script></body></html>`)
 		case s.down.Load():
 			http.Error(w, "down", http.StatusServiceUnavailable)
 		default:
@@ -64,7 +69,7 @@ func newService(t *testing.T) (*article.Service, string) {
 	t.Helper()
 	dir := t.TempDir()
 	f := fetch.New().AllowForTest(func(ap netip.AddrPort) bool { return ap.Addr().IsLoopback() }, 0)
-	return article.New(f, dir, slog.New(slog.DiscardHandler), time.Now), dir
+	return article.New(f, nil, dir, slog.New(slog.DiscardHandler), time.Now), dir
 }
 
 func TestSave(t *testing.T) {
@@ -123,6 +128,90 @@ func TestSave(t *testing.T) {
 		}
 		if a, _ := article.Get(ctx, sc, id); a.ArchivedAt != nil {
 			t.Error("saving again left the article archived")
+		}
+	})
+}
+
+func TestSavePage(t *testing.T) {
+	storetest.Each(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		svc, _ := newService(t)
+		web := newSite(t)
+		sc := db.ScopeFor(storetest.NewUser(t, db, "anna"))
+
+		for _, bad := range [][]byte{nil, []byte("  \n"), make([]byte, fetch.MaxPageBytes+1)} {
+			var fe form.FieldErrors
+			if _, err := svc.SavePage(ctx, sc, web.URL+"/post", bad); !errors.As(err, &fe) || fe["html"] == "" {
+				t.Errorf("SavePage(%d bytes) = %v, want an html field error", len(bad), err)
+			}
+		}
+
+		// The site refuses lectern, but the page came from the browser;
+		// its images are still fetched.
+		web.down.Store(true)
+		id, err := svc.SavePage(ctx, sc, web.URL+"/post", []byte(post))
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, _ := article.Get(ctx, sc, id)
+		if a.FetchStatus != article.Done || a.Title != "On tests" || !strings.Contains(a.Markdown, article.ImagePath) {
+			t.Fatalf("saved page = %+v", a)
+		}
+		if n := web.pages.Load(); n != 0 {
+			t.Errorf("page fetched %d times, want 0", n)
+		}
+
+		// Sending the page again replaces what a failed fetch left.
+		web.down.Store(true)
+		id2, _ := svc.Save(ctx, sc, web.URL+"/later")
+		if again, err := svc.SavePage(ctx, sc, web.URL+"/later", []byte(post)); err != nil || again != id2 {
+			t.Fatalf("SavePage after failed fetch = %v, %v; want %v", again, err, id2)
+		}
+		if a, _ := article.Get(ctx, sc, id2); a.FetchStatus != article.Done {
+			t.Errorf("after sending the page: %s", a.FetchStatus)
+		}
+	})
+}
+
+// renderer is a Renderer that returns post as the page at any URL.
+type renderer struct{ calls atomic.Int32 }
+
+func (r *renderer) Render(_ context.Context, rawURL string) (fetch.Result, error) {
+	r.calls.Add(1)
+	u, err := url.Parse(rawURL)
+	return fetch.Result{URL: u, ContentType: "text/html", Body: []byte(post)}, err
+}
+
+func TestRenderFallback(t *testing.T) {
+	storetest.Each(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		web := newSite(t)
+		sc := db.ScopeFor(storetest.NewUser(t, db, "anna"))
+		f := fetch.New().AllowForTest(func(ap netip.AddrPort) bool { return ap.Addr().IsLoopback() }, 0)
+
+		// Without a renderer, a page built by scripts has nothing to read.
+		id, err := article.New(f, nil, t.TempDir(), slog.New(slog.DiscardHandler), time.Now).Save(ctx, sc, web.URL+"/shell")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a, _ := article.Get(ctx, sc, id); a.FetchStatus != article.Failed || a.FetchError != article.ErrNoArticle {
+			t.Fatalf("without renderer: %s %q", a.FetchStatus, a.FetchError)
+		}
+
+		r := &renderer{}
+		svc := article.New(f, r, t.TempDir(), slog.New(slog.DiscardHandler), time.Now)
+		if err := svc.Refetch(ctx, sc, id); err != nil {
+			t.Fatal(err)
+		}
+		if a, _ := article.Get(ctx, sc, id); a.FetchStatus != article.Done || a.Title != "On tests" {
+			t.Fatalf("with renderer: %s %q", a.FetchStatus, a.Title)
+		}
+		// A page plain fetching can read never reaches the renderer.
+		if _, err := svc.Save(ctx, sc, web.URL+"/post"); err != nil {
+			t.Fatal(err)
+		}
+		if n := r.calls.Load(); n != 1 {
+			t.Errorf("renderer called %d times, want 1", n)
 		}
 	})
 }

@@ -113,7 +113,7 @@ func newService(t *testing.T, c *clock) *feed.Service {
 	t.Helper()
 	f := fetch.New().AllowForTest(func(ap netip.AddrPort) bool { return ap.Addr().IsLoopback() }, 0)
 	log := slog.New(slog.DiscardHandler)
-	return feed.New(f, article.New(f, t.TempDir(), log, c.Now), log, c.Now)
+	return feed.New(f, article.New(f, nil, t.TempDir(), log, c.Now), log, c.Now)
 }
 
 func TestFollowAndRefresh(t *testing.T) {

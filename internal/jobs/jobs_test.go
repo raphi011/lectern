@@ -40,7 +40,7 @@ func TestRunner(t *testing.T) {
 		clock := func() time.Time { return now }
 		f := fetch.New().AllowForTest(func(ap netip.AddrPort) bool { return ap.Addr().IsLoopback() }, 0)
 		log := slog.New(slog.DiscardHandler)
-		articles := article.New(f, t.TempDir(), log, clock)
+		articles := article.New(f, nil, t.TempDir(), log, clock)
 		r := New(db, articles, feed.New(f, articles, log, clock), log, clock)
 		r.gap = time.Millisecond
 

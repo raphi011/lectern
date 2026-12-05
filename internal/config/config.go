@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -37,6 +38,9 @@ type Config struct {
 	LogLevel slog.Level
 	// OIDC configures single sign-on; without an issuer there is none.
 	OIDC OIDC
+	// ChromeURL is the DevTools endpoint of a headless Chrome for pages
+	// built by scripts, e.g. http://chrome:9222. Empty: none.
+	ChromeURL string
 }
 
 // OIDC is the OpenID Connect provider users may sign in with, besides
@@ -86,6 +90,7 @@ func load(args []string, getenv func(string) string, out io.Writer) (Config, err
 	oidcSecret := str("oidc-client-secret", "LECTERN_OIDC_CLIENT_SECRET", "", "OpenID Connect client secret")
 	oidcSecretFile := str("oidc-client-secret-file", "LECTERN_OIDC_CLIENT_SECRET_FILE", "", "file holding the OpenID Connect client secret")
 	oidcName := str("oidc-name", "LECTERN_OIDC_NAME", "SSO", "provider name on the sign-in button")
+	chromeURL := str("chrome-url", "LECTERN_CHROME_URL", "", "DevTools endpoint of a headless Chrome for pages built by scripts, e.g. http://chrome:9222; it must reach public addresses only")
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
 	}
@@ -151,6 +156,13 @@ func load(args []string, getenv func(string) string, out io.Writer) (Config, err
 		o, err := parseOIDC(*oidcIssuer, *oidcClientID, *oidcSecret, *oidcSecretFile, *oidcName)
 		errs = append(errs, err)
 		cfg.OIDC = o
+	}
+	if *chromeURL != "" {
+		u, err := url.Parse(*chromeURL)
+		if err != nil || u.Host == "" || !slices.Contains([]string{"http", "https", "ws", "wss"}, u.Scheme) {
+			errs = append(errs, fmt.Errorf("chrome URL %q: must be an absolute http(s) or ws(s) URL", *chromeURL))
+		}
+		cfg.ChromeURL = *chromeURL
 	}
 	return cfg, errors.Join(errs...)
 }

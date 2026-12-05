@@ -52,15 +52,23 @@ func (s *Server) exportRoutes(r *router) {
 func isOPDS(path string) bool { return path == opdsPath || strings.HasPrefix(path, opdsPath+"/") }
 
 // loadToken signs in OPDS requests that carry an API token as the HTTP
-// Basic password, unless a session already did. The username is not
+// Basic password, and REST API requests that carry one as a Bearer
+// credential, unless a session already did. The Basic username is not
 // checked: the token alone names the user. Other paths ignore tokens.
 func (s *Server) loadToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, signedIn := auth.FromContext(r.Context()); signedIn || !isOPDS(r.URL.Path) {
+		if _, signedIn := auth.FromContext(r.Context()); signedIn {
 			next.ServeHTTP(w, r)
 			return
 		}
-		_, token, ok := r.BasicAuth()
+		var token string
+		var ok bool
+		switch {
+		case isOPDS(r.URL.Path):
+			_, token, ok = r.BasicAuth()
+		case isAPI(r.URL.Path):
+			token, ok = strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		}
 		if !ok {
 			next.ServeHTTP(w, r)
 			return
@@ -209,6 +217,8 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 	v := ui.AccountView{Form: f, NewToken: newToken}
 	if u := s.requestBaseURL(r); u != nil {
 		v.OPDSURL = u.JoinPath(opdsPath).String()
+		v.APIURL = u.JoinPath(apiPrefix, "articles").String()
+		v.Bookmarklet = bookmarklet(u.Scheme + "://" + u.Host)
 	}
 	for _, t := range tokens {
 		used := i18n.T(ctx, "tokens.unused")

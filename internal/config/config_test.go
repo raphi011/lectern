@@ -37,6 +37,7 @@ func TestLoadEnvAndFlags(t *testing.T) {
 		"LECTERN_EXTRA_BASE_URLS": " https://lectern.tail1234.ts.net/, ,http://lectern.lan:8080",
 		"LECTERN_TRUSTED_PROXIES": "10.0.0.0/8, 192.168.1.5",
 		"LECTERN_LISTEN":          ":9000",
+		"LECTERN_CHROME_URL":      "http://chrome:9222",
 	})
 	cfg, err := Load([]string{"-listen", ":7000"}, env)
 	if err != nil {
@@ -58,6 +59,9 @@ func TestLoadEnvAndFlags(t *testing.T) {
 	if got := strings.Join(extras, " "); got != "https://lectern.tail1234.ts.net http://lectern.lan:8080" {
 		t.Errorf("ExtraBaseURLs = %q", got)
 	}
+	if cfg.ChromeURL != "http://chrome:9222" {
+		t.Errorf("ChromeURL = %q", cfg.ChromeURL)
+	}
 	want := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.168.1.5/32")}
 	if len(cfg.TrustedProxies) != 2 || cfg.TrustedProxies[0] != want[0] || cfg.TrustedProxies[1] != want[1] {
 		t.Errorf("TrustedProxies = %v", cfg.TrustedProxies)
@@ -76,6 +80,7 @@ func TestLoadInvalid(t *testing.T) {
 		"bad proxy":         {"LECTERN_TRUSTED_PROXIES": "not-an-ip"},
 		"bad log format":    {"LECTERN_LOG_FORMAT": "xml"},
 		"bad log level":     {"LECTERN_LOG_LEVEL": "loud"},
+		"chrome url scheme": {"LECTERN_CHROME_URL": "chrome:9222"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Load(nil, envMap(env)); err == nil {

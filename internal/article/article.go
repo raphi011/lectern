@@ -4,6 +4,7 @@
 package article
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -75,17 +76,25 @@ func (a Article) Minutes() int {
 	return max(1, int(math.Round(float64(a.WordCount)/230)))
 }
 
-// Service saves and fetches articles.
-type Service struct {
-	fetcher *fetch.Fetcher
-	files   files
-	log     *slog.Logger
-	now     func() time.Time
+// Renderer loads a page in a browser and returns its HTML once its
+// scripts have run.
+type Renderer interface {
+	Render(ctx context.Context, rawURL string) (fetch.Result, error)
 }
 
-// New returns a Service storing article files under dataDir.
-func New(fetcher *fetch.Fetcher, dataDir string, log *slog.Logger, now func() time.Time) *Service {
-	return &Service{fetcher: fetcher, files: files{dir: dataDir}, log: log, now: now}
+// Service saves and fetches articles.
+type Service struct {
+	fetcher  *fetch.Fetcher
+	renderer Renderer
+	files    files
+	log      *slog.Logger
+	now      func() time.Time
+}
+
+// New returns a Service storing article files under dataDir. renderer may
+// be nil: pages built by scripts then stay unreadable.
+func New(fetcher *fetch.Fetcher, renderer Renderer, dataDir string, log *slog.Logger, now func() time.Time) *Service {
+	return &Service{fetcher: fetcher, renderer: renderer, files: files{dir: dataDir}, log: log, now: now}
 }
 
 // Save adds rawURL to the user's library and fetches it, returning the
@@ -94,6 +103,22 @@ func New(fetcher *fetch.Fetcher, dataDir string, log *slog.Logger, now func() ti
 // the article, not returned; the error is for invalid input
 // (form.FieldErrors, field "url") and storage failures.
 func (s *Service) Save(ctx context.Context, sc store.Scoped, rawURL string) (uuid.UUID, error) {
+	return s.save(ctx, sc, rawURL, nil)
+}
+
+// SavePage is Save with the page's HTML as the user's browser has it,
+// for sites that refuse lectern's own fetch. The page is extracted even
+// when the link was saved before. Its images are still fetched by lectern.
+// An empty or oversized page is invalid (form.FieldErrors, field "html").
+func (s *Service) SavePage(ctx context.Context, sc store.Scoped, rawURL string, html []byte) (uuid.UUID, error) {
+	if len(bytes.TrimSpace(html)) == 0 || len(html) > fetch.MaxPageBytes {
+		return uuid.Nil, form.FieldErrors{"html": "article.error.html"}
+	}
+	return s.save(ctx, sc, rawURL, html)
+}
+
+// save is Save, extracting html instead of fetching when it is not nil.
+func (s *Service) save(ctx context.Context, sc store.Scoped, rawURL string, html []byte) (uuid.UUID, error) {
 	u, err := fetch.ParseURL(rawURL)
 	if err != nil || len(u.String()) > maxURLLen {
 		return uuid.Nil, form.FieldErrors{"url": "article.error.url"}
@@ -122,8 +147,8 @@ func (s *Service) Save(ctx context.Context, sc store.Scoped, rawURL string) (uui
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("article: save: %w", err)
 	}
-	if status != Done {
-		if err := s.fetch(ctx, sc, id, u.String()); err != nil {
+	if status != Done || html != nil {
+		if err := s.fetch(ctx, sc, id, u.String(), html); err != nil {
 			return uuid.Nil, err
 		}
 	}
@@ -136,7 +161,7 @@ func (s *Service) Refetch(ctx context.Context, sc store.Scoped, id uuid.UUID) er
 	if err != nil {
 		return err
 	}
-	return s.fetch(ctx, sc, id, a.URL)
+	return s.fetch(ctx, sc, id, a.URL, nil)
 }
 
 // Get returns one of the user's articles.
