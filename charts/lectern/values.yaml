@@ -1,0 +1,95 @@
+image:
+  # Published by the release workflow; override to use your own registry.
+  repository: ghcr.io/raphi011/lectern
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Public URL, e.g. https://read.example.com. Used for the Secure cookie flag and as a trusted origin behind a proxy.
+baseURL: ""
+
+# Further public URLs lectern is reached at, e.g. a tailnet name. Single sign-on
+# returns to the one the sign-in started on; register each one's
+# /auth/oidc/callback at the provider too.
+extraBaseURLs: []
+
+# Addresses or CIDRs of the reverse proxies whose X-Forwarded-For is trusted.
+# Set this whenever lectern runs behind a proxy or ingress (e.g. the pod CIDR,
+# [10.244.0.0/16]). Left empty there, every request appears to come from the
+# proxy, all users share one sign-in rate limit, and ten wrong passwords from
+# anyone lock sign-in for everyone.
+trustedProxies: []
+
+log:
+  format: json
+  level: info
+
+database:
+  # Empty: SQLite in the data volume. Otherwise a postgres:// URL; prefer
+  # existingSecret, since the URL carries the password.
+  url: ""
+  existingSecret:
+    name: ""
+    key: url
+
+oidc:
+  # Empty disables single sign-on. Register <baseURL>/auth/oidc/callback as the
+  # redirect URI at the provider; the button needs baseURL (or one stored at setup).
+  issuer: ""
+  clientId: ""
+  # Label of the "Sign in with ..." button.
+  name: SSO
+  # Secret holding the client secret, mounted as a file (LECTERN_OIDC_CLIENT_SECRET_FILE).
+  existingSecret:
+    name: ""
+    key: client-secret
+
+# Holds the SQLite database and stored article files. Lectern is
+# single-instance: background fetching runs in-process.
+persistence:
+  enabled: true
+  existingClaim: ""
+  storageClass: ""
+  accessModes: [ReadWriteOnce]
+  size: 5Gi
+  annotations: {}
+
+extraEnv: []
+envFrom: []
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  fsGroupChangePolicy: OnRootMismatch
+  supplementalGroupsPolicy: Strict
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

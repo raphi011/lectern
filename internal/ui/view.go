@@ -1,0 +1,41 @@
+package ui
+
+import "github.com/a-h/templ"
+
+// Viewer is the signed-in user as the layout shows them.
+type Viewer struct {
+	Name     string
+	Username string
+}
+
+// Form carries submitted values and translated validation messages back
+// into a re-rendered form.
+type Form struct {
+	Values map[string]string
+	// Errors maps field names to translated messages.
+	Errors map[string]string
+	// Alert is a translated message about the form as a whole.
+	Alert string
+}
+
+// Value returns the submitted value of a field.
+func (f Form) Value(name string) string { return f.Values[name] }
+
+// Error returns the message for a field, or "".
+func (f Form) Error(name string) string { return f.Errors[name] }
+
+// Field describes a labelled text input.
+type Field struct {
+	ID           string
+	Name         string
+	Label        string
+	Type         string
+	Autocomplete string
+	// Hint is optional helper text under the input.
+	Hint string
+	// LabelNote is optional muted text after the label, e.g. "(optional)".
+	LabelNote string
+	Required  bool
+	// Attrs are extra input attributes (e.g. Datastar).
+	Attrs templ.Attributes
+}

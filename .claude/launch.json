@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "lectern",
+      "runtimeExecutable": "mise",
+      "runtimeArgs": ["run", "run"],
+      "port": 8080
+    },
+    {
+      "name": "lectern-demo",
+      "runtimeExecutable": "mise",
+      "runtimeArgs": ["exec", "--", "go", "run", "./cmd/lectern", "serve", "-data-dir", "./data/demo", "-listen", ":8081"],
+      "port": 8081
+    }
+  ]
+}

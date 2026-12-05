@@ -1,0 +1,183 @@
+package auth
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/raphi011/lectern/internal/config"
+	"github.com/raphi011/lectern/internal/store"
+)
+
+// Server setting keys.
+const (
+	settingBaseURL = "base_url"
+	// settingSetupAt is inserted first in the setup transaction. Its primary
+	// key serialises concurrent setups on Postgres, where two transactions
+	// could otherwise both see zero users.
+	settingSetupAt = "setup_completed_at"
+)
+
+// NeedsSetup reports whether no user exists yet.
+func (s *Service) NeedsSetup(ctx context.Context) (bool, error) {
+	if s.setupDone.Load() {
+		return false, nil
+	}
+	var n int
+	if err := s.db.System().Read().QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&n); err != nil {
+		return false, err
+	}
+	if n > 0 {
+		s.setupDone.Store(true)
+	}
+	return n == 0, nil
+}
+
+// SetupInput is the first-run setup form.
+type SetupInput struct {
+	BaseURL string
+
+	Name      string
+	Username  string
+	Email     string
+	Password  string
+	UserAgent string
+}
+
+// SetupResult is what a successful setup produced.
+type SetupResult struct {
+	// Token is the admin's new session token.
+	Token string
+	// BaseURL is the normalised base URL that was stored.
+	BaseURL *url.URL
+}
+
+// Setup creates the first user, the admin, and the stored base URL in one
+// transaction and signs the admin in. Once any user exists it returns
+// ErrSetupDone, also when two setups race.
+func (s *Service) Setup(ctx context.Context, in SetupInput) (SetupResult, error) {
+	in.Name, in.Username, in.Email = clean(in.Name), clean(in.Username), clean(in.Email)
+	errs := FieldErrors{}
+	base, err := config.ParseBaseURL(in.BaseURL)
+	switch {
+	case errors.Is(err, config.ErrBaseURLPath):
+		errs["base_url"] = "form.error.baseURLPath"
+	case err != nil:
+		errs["base_url"] = "form.error.baseURL"
+	}
+	checkName(errs, "name", in.Name)
+	checkUsername(errs, "username", in.Username)
+	checkEmail(errs, "email", in.Email)
+	checkNewPassword(errs, "password", in.Password)
+	if err := errs.orNil(); err != nil {
+		return SetupResult{}, err
+	}
+
+	if need, err := s.NeedsSetup(ctx); err != nil {
+		return SetupResult{}, err
+	} else if !need {
+		return SetupResult{}, ErrSetupDone
+	}
+
+	hash, err := HashPassword(in.Password)
+	if err != nil {
+		return SetupResult{}, err
+	}
+
+	var res SetupResult
+	err = s.db.System().Tx(ctx, func(ctx context.Context, q store.Querier) error {
+		now := s.clock()
+		r, err := q.Exec(ctx, `INSERT INTO server_settings (key, value, created_at, updated_at) VALUES (?, ?, ?, ?)
+			ON CONFLICT (key) DO NOTHING`, settingSetupAt, now.Format(time.RFC3339), now, now)
+		if err != nil {
+			return err
+		}
+		if n, err := r.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return ErrSetupDone
+		}
+		var users int
+		if err := q.QueryRow(ctx, `SELECT count(*) FROM users`).Scan(&users); err != nil {
+			return err
+		}
+		if users > 0 {
+			return ErrSetupDone
+		}
+
+		userID := store.NewID()
+		ok, err := insertUser(ctx, q, newUser{
+			ID: userID, Username: in.Username, Name: in.Name, Email: in.Email,
+			PasswordHash: hash, Role: RoleAdmin, At: now,
+		})
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return FieldErrors{"username": "form.error.usernameTaken"}
+		}
+		if err := putSetting(ctx, q, settingBaseURL, base.String(), now); err != nil {
+			return err
+		}
+		res.Token, err = s.createSession(ctx, q, userID, in.UserAgent)
+		return err
+	})
+	if err != nil {
+		return SetupResult{}, err
+	}
+	s.setupDone.Store(true)
+	res.BaseURL = base
+	return res, nil
+}
+
+type newUser struct {
+	ID           uuid.UUID
+	Username     string
+	Name         string
+	Email        string
+	PasswordHash string
+	Role         Role
+	At           store.Time
+}
+
+// insertUser inserts a user and reports false when the username is taken.
+func insertUser(ctx context.Context, q store.Querier, u newUser) (bool, error) {
+	r, err := q.Exec(ctx, `INSERT INTO users (id, username, username_key, name, email, password_hash, role, theme, language, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 'system', NULL, ?, ?)
+		ON CONFLICT (username_key) DO NOTHING`,
+		u.ID, u.Username, UsernameKey(u.Username), u.Name, nullable(u.Email), u.PasswordHash, u.Role, u.At, u.At)
+	if err != nil {
+		return false, err
+	}
+	n, err := r.RowsAffected()
+	return n > 0, err
+}
+
+func putSetting(ctx context.Context, q store.Querier, key, value string, at store.Time) error {
+	_, err := q.Exec(ctx, `INSERT INTO server_settings (key, value, created_at, updated_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`, key, value, at, at)
+	return err
+}
+
+// StoredBaseURL returns the base URL saved during setup, or nil if there is
+// none.
+func (s *Service) StoredBaseURL(ctx context.Context) (*url.URL, error) {
+	var v string
+	err := s.db.System().Read().Get(ctx, &v, `SELECT value FROM server_settings WHERE key = ?`, settingBaseURL)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	u, err := config.ParseBaseURL(v)
+	if err != nil {
+		return nil, fmt.Errorf("auth: stored base URL is invalid (set LECTERN_BASE_URL to override it): %w", err)
+	}
+	return u, nil
+}

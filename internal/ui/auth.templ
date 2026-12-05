@@ -1,0 +1,69 @@
+package ui
+
+import "github.com/raphi011/lectern/internal/i18n"
+
+// SetupView is the first-run setup form.
+type SetupView struct {
+	Form Form
+	// BaseURLFixed means LECTERN_BASE_URL sets the address, so it is not asked.
+	BaseURLFixed bool
+}
+
+// SignInView is the sign-in form.
+type SignInView struct {
+	Form Form
+	// Next is the local path to return to after signing in.
+	Next string
+	// SSOName labels the single sign-on button; empty leaves it out.
+	SSOName string
+}
+
+templ authPage(p Page, lead string) {
+	@document(p) {
+		<main class="auth">
+			<div class="auth__card">
+				<p class="auth__brand">Lectern</p>
+				<h1 class="auth__title">{ p.Title }</h1>
+				<p class="auth__lead">{ lead }</p>
+				{ children... }
+			</div>
+		</main>
+	}
+}
+
+// Setup renders first-run setup: the admin account and the public address.
+templ Setup(p Page, v SetupView) {
+	@authPage(p, i18n.T(ctx, "setup.lead")) {
+		<form class="form" method="post" action="/setup" novalidate>
+			@formAlert(v.Form)
+			@textField(Field{ID: "name", Name: "name", Label: i18n.T(ctx, "account.name"), Autocomplete: "name", Required: true}, v.Form)
+			@textField(Field{ID: "username", Name: "username", Label: i18n.T(ctx, "account.username"), Autocomplete: "username", Required: true}, v.Form)
+			@textField(Field{ID: "email", Name: "email", Label: i18n.T(ctx, "account.email"), LabelNote: i18n.T(ctx, "form.optional"), Type: "email", Autocomplete: "email"}, v.Form)
+			@textField(Field{ID: "password", Name: "password", Label: i18n.T(ctx, "account.password"), Type: "password", Autocomplete: "new-password", Hint: i18n.T(ctx, "account.passwordHint"), Required: true}, v.Form)
+			if !v.BaseURLFixed {
+				@textField(Field{ID: "base_url", Name: "base_url", Label: i18n.T(ctx, "setup.baseURL"), Type: "url", Hint: i18n.T(ctx, "setup.baseURLHint"), Required: true}, v.Form)
+			}
+			<button class="btn" type="submit">{ i18n.T(ctx, "setup.submit") }</button>
+		</form>
+	}
+}
+
+// SignIn renders the password form and, when offered, the SSO button.
+templ SignIn(p Page, v SignInView) {
+	@authPage(p, i18n.T(ctx, "signin.lead")) {
+		<form class="form" method="post" action="/signin" novalidate>
+			@formAlert(v.Form)
+			<input type="hidden" name="next" value={ v.Next }/>
+			@textField(Field{ID: "username", Name: "username", Label: i18n.T(ctx, "account.username"), Autocomplete: "username", Required: true}, v.Form)
+			@textField(Field{ID: "password", Name: "password", Label: i18n.T(ctx, "account.password"), Type: "password", Autocomplete: "current-password", Required: true}, v.Form)
+			<button class="btn" type="submit">{ i18n.T(ctx, "signin.submit") }</button>
+		</form>
+		if v.SSOName != "" {
+			<p class="auth__or">{ i18n.T(ctx, "signin.or") }</p>
+			<form class="form" method="post" action="/auth/oidc/start">
+				<input type="hidden" name="next" value={ v.Next }/>
+				<button class="btn btn--quiet" type="submit">{ i18n.T(ctx, "signin.sso", v.SSOName) }</button>
+			</form>
+		}
+	}
+}

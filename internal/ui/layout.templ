@@ -1,0 +1,143 @@
+package ui
+
+import "github.com/raphi011/lectern/internal/i18n"
+
+// NavItem identifies the active main navigation entry.
+type NavItem int
+
+const (
+	NavNone NavItem = iota
+	NavLibrary
+	NavAccount
+)
+
+// Ground colours of app.css, for the browser chrome.
+const (
+	groundLight = "#FAFAF8"
+	groundDark  = "#16181B"
+)
+
+// Page describes the document around a page's content.
+type Page struct {
+	// Title is the already-translated page title.
+	Title  string
+	Active NavItem
+	// Theme is "light", "dark", or empty for the system preference.
+	Theme string
+	// User is the signed-in user, or nil.
+	User *Viewer
+}
+
+func fontFaces() string {
+	return `@font-face{font-family:Inter;font-style:normal;font-weight:400 600;font-display:swap;src:url(` + Asset("fonts/inter-latin.woff2") + `) format("woff2")}` +
+		`@font-face{font-family:"Source Serif 4";font-style:normal;font-weight:200 900;font-display:swap;src:url(` + Asset("fonts/source-serif-4-latin.woff2") + `) format("woff2")}`
+}
+
+// document is the HTML skeleton shared by the app shell and the signed-out
+// pages.
+templ document(p Page) {
+	<!DOCTYPE html>
+	<html
+		lang={ i18n.Locale(ctx).String() }
+		if p.Theme == "light" || p.Theme == "dark" {
+			data-theme={ p.Theme }
+		}
+	>
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+			<title>{ p.Title } · Lectern</title>
+			switch p.Theme {
+				case "light":
+					<meta name="theme-color" content={ groundLight }/>
+				case "dark":
+					<meta name="theme-color" content={ groundDark }/>
+				default:
+					<meta name="theme-color" media="(prefers-color-scheme: light)" content={ groundLight }/>
+					<meta name="theme-color" media="(prefers-color-scheme: dark)" content={ groundDark }/>
+			}
+			<link rel="icon" href={ Asset("img/icon.svg") } type="image/svg+xml"/>
+			<link rel="preload" href={ Asset("fonts/inter-latin.woff2") } as="font" type="font/woff2" crossorigin/>
+			@templ.Raw("<style>" + fontFaces() + "</style>")
+			<link rel="stylesheet" href={ Asset("css/app.css") }/>
+			<script type="module" src={ Asset("js/datastar.js") }></script>
+		</head>
+		<body>
+			{ children... }
+		</body>
+	</html>
+}
+
+// Layout is the app shell for signed-in pages.
+templ Layout(p Page) {
+	@document(p) {
+		<div class="shell">
+			<nav class="nav" aria-label={ i18n.T(ctx, "nav.main") }>
+				<a class="nav__brand" href="/">Lectern</a>
+				<div class="nav__links">
+					@navLink("/library", i18n.T(ctx, "nav.library"), p.Active == NavLibrary)
+				</div>
+				if p.User != nil {
+					<div class="nav__foot">
+						@navLink("/account", i18n.T(ctx, "nav.account"), p.Active == NavAccount)
+					</div>
+				}
+			</nav>
+			<main class="main" id="main">
+				<div class="content">
+					<div class="page-head">
+						<h1 class="page-title">{ p.Title }</h1>
+						if p.User != nil && p.Active != NavAccount {
+							<a class="page-head__account" href="/account">{ i18n.T(ctx, "nav.account") }</a>
+						}
+					</div>
+					{ children... }
+				</div>
+			</main>
+		</div>
+	}
+}
+
+templ navLink(href, label string, active bool) {
+	<a
+		class="nav__link"
+		href={ templ.SafeURL(href) }
+		if active {
+			aria-current="page"
+		}
+	>
+		{ label }
+	</a>
+}
+
+// ErrorPage renders a full-page error with an already-translated body.
+templ ErrorPage(p Page, body string) {
+	@Layout(p) {
+		<section class="empty" role="alert">
+			<p>{ body }</p>
+			<p><a href="/">{ i18n.T(ctx, "error.home") }</a></p>
+		</section>
+	}
+}
+
+// Library is the list of saved articles. It is empty until saving exists.
+templ Library(p Page) {
+	@Layout(p) {
+		<section class="empty">
+			<p>{ i18n.T(ctx, "library.empty") }</p>
+		</section>
+	}
+}
+
+// Account shows who is signed in and the way out. p.User must be set.
+templ Account(p Page) {
+	@Layout(p) {
+		<dl class="facts">
+			<dt>{ i18n.T(ctx, "account.name") }</dt>
+			<dd>{ p.User.Name }</dd>
+			<dt>{ i18n.T(ctx, "account.username") }</dt>
+			<dd>{ p.User.Username }</dd>
+		</dl>
+		@postButton("/signout", i18n.T(ctx, "account.signout"), "btn btn--quiet", nil)
+	}
+}

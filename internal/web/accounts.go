@@ -1,0 +1,228 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/netip"
+
+	"github.com/raphi011/lectern/internal/auth"
+	"github.com/raphi011/lectern/internal/i18n"
+	"github.com/raphi011/lectern/internal/ui"
+)
+
+// formOf collects the named fields of a parsed form for re-rendering.
+func formOf(r *http.Request, names ...string) ui.Form {
+	f := ui.Form{Values: map[string]string{}, Errors: map[string]string{}}
+	for _, n := range names {
+		f.Values[n] = r.PostFormValue(n)
+	}
+	return f
+}
+
+// fieldErrors is implemented by the validation errors of domain packages
+// (auth.FieldErrors).
+type fieldErrors interface {
+	error
+	Fields() map[string]i18n.Key
+}
+
+// withErrors translates validation errors into f. It reports false when err
+// is not a validation error.
+func withErrors(ctx context.Context, f ui.Form, err error) (ui.Form, bool) {
+	var fe fieldErrors
+	if !errors.As(err, &fe) {
+		return f, false
+	}
+	if f.Errors == nil {
+		f.Errors = map[string]string{}
+	}
+	for field, key := range fe.Fields() {
+		f.Errors[field] = i18n.T(ctx, key)
+	}
+	return f, true
+}
+
+// requestOrigin guesses the public origin from the request, for prefilling
+// the base URL at setup. X-Forwarded-Proto counts only from trusted proxies.
+func requestOrigin(r *http.Request, trusted []netip.Prefix) string {
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	} else if peer, err := netip.ParseAddrPort(r.RemoteAddr); err == nil &&
+		isTrusted(peer.Addr().Unmap(), trusted) && r.Header.Get("X-Forwarded-Proto") == "https" {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
+// ---- Setup ----
+
+var setupFields = []string{"base_url", "name", "username", "email"}
+
+func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
+	need, err := s.auth.NeedsSetup(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if !need {
+		http.Redirect(w, r, "/signin", http.StatusFound)
+		return
+	}
+	f := ui.Form{Values: map[string]string{"base_url": requestOrigin(r, s.cfg.TrustedProxies)}}
+	if s.cfg.BaseURL != nil {
+		f.Values["base_url"] = s.cfg.BaseURL.String()
+	}
+	s.renderSetup(w, r, http.StatusOK, f)
+}
+
+func (s *Server) renderSetup(w http.ResponseWriter, r *http.Request, status int, f ui.Form) {
+	p := ui.Page{Title: i18n.T(r.Context(), "setup.title")}
+	s.render(w, r, status, ui.Setup(p, ui.SetupView{Form: f, BaseURLFixed: s.cfg.BaseURL != nil}))
+}
+
+func (s *Server) setupSubmit(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	f := formOf(r, setupFields...)
+	in := auth.SetupInput{
+		BaseURL:   f.Value("base_url"),
+		Name:      f.Value("name"),
+		Username:  f.Value("username"),
+		Email:     f.Value("email"),
+		Password:  r.PostFormValue("password"),
+		UserAgent: r.UserAgent(),
+	}
+	if s.cfg.BaseURL != nil {
+		in.BaseURL = s.cfg.BaseURL.String()
+		f.Values["base_url"] = in.BaseURL
+	}
+	res, err := s.auth.Setup(ctx, in)
+	if errors.Is(err, auth.ErrSetupDone) {
+		seeOther(w, r, "/signin")
+		return
+	}
+	if f, ok := withErrors(ctx, f, err); ok {
+		s.renderSetup(w, r, http.StatusUnprocessableEntity, f)
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if s.cfg.BaseURL == nil {
+		if err := s.setBaseURL(res.BaseURL); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+	}
+	s.auth.SetSessionCookie(w, r, res.Token)
+	seeOther(w, r, "/")
+}
+
+// ---- Sign in / out ----
+
+func (s *Server) signInPage(w http.ResponseWriter, r *http.Request) {
+	if _, ok := auth.FromContext(r.Context()); ok {
+		http.Redirect(w, r, auth.SafeNext(r.URL.Query().Get("next")), http.StatusFound)
+		return
+	}
+	s.renderSignIn(w, r, http.StatusOK, s.signInView(r.URL.Query().Get("next")))
+}
+
+// signInView is the empty sign-in form, with the SSO button when offered.
+func (s *Server) signInView(next string) ui.SignInView {
+	v := ui.SignInView{Next: next}
+	if s.ssoAvailable() {
+		v.SSOName = s.cfg.OIDC.Name
+	}
+	return v
+}
+
+func (s *Server) renderSignIn(w http.ResponseWriter, r *http.Request, status int, v ui.SignInView) {
+	p := ui.Page{Title: i18n.T(r.Context(), "signin.title")}
+	s.render(w, r, status, ui.SignIn(p, v))
+}
+
+func (s *Server) signInSubmit(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	username, password := r.PostFormValue("username"), r.PostFormValue("password")
+	v := s.signInView(r.PostFormValue("next"))
+	v.Form = formOf(r, "username")
+	invalid := func() {
+		v.Form.Alert = i18n.T(ctx, "signin.error.invalid")
+		s.renderSignIn(w, r, http.StatusUnauthorized, v)
+	}
+	// Input no account can match needs no attempt and no limiter key.
+	if !auth.PlausibleCredentials(username, password) {
+		invalid()
+		return
+	}
+
+	ip, key := clientIP(r, s.cfg.TrustedProxies).String(), auth.UsernameKey(username)
+	attempts := []attempt{{s.ipLimit, ip}, {s.pairLimit, ip + "\x00" + key}, {s.userLimit, key}}
+	if !allowAll(attempts) {
+		v.Form.Alert = i18n.T(ctx, "signin.error.tooMany")
+		s.renderSignIn(w, r, http.StatusTooManyRequests, v)
+		return
+	}
+
+	token, err := s.auth.SignIn(ctx, username, password, r.UserAgent())
+	if errors.Is(err, auth.ErrInvalidCredentials) {
+		invalid()
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	refundAll(attempts)
+	s.endCurrentSession(r)
+	s.auth.SetSessionCookie(w, r, token)
+	seeOther(w, r, auth.SafeNext(v.Next))
+}
+
+// attempt is one rate-limiter bucket an action spends from.
+type attempt struct {
+	limiter *auth.Limiter
+	key     string
+}
+
+// allowAll spends one attempt from every bucket, or from none: when a bucket
+// is empty, the attempts already spent are given back.
+func allowAll(attempts []attempt) bool {
+	for i, a := range attempts {
+		if !a.limiter.Allow(a.key) {
+			refundAll(attempts[:i])
+			return false
+		}
+	}
+	return true
+}
+
+// refundAll gives back one attempt to every bucket.
+func refundAll(attempts []attempt) {
+	for _, a := range attempts {
+		a.limiter.Refund(a.key)
+	}
+}
+
+// endCurrentSession deletes the session the request came with, if any, when
+// a new one replaces it.
+func (s *Server) endCurrentSession(r *http.Request) {
+	if id, ok := auth.FromContext(r.Context()); ok {
+		if err := s.auth.SignOut(r.Context(), id.SessionID); err != nil {
+			s.log.WarnContext(r.Context(), "end replaced session", "err", err)
+		}
+	}
+}
+
+func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
+	id, _ := auth.FromContext(r.Context())
+	if err := s.auth.SignOut(r.Context(), id.SessionID); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.auth.ClearSessionCookie(w, r)
+	seeOther(w, r, "/signin")
+}

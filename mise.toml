@@ -1,0 +1,32 @@
+[tools]
+go = "1.27.3"
+golangci-lint = "2.15.0"
+
+[env]
+LECTERN_LOG_FORMAT = "text"
+
+[tasks.gen]
+description = "Generate templ components"
+run = "go tool templ generate"
+
+[tasks.lint]
+description = "Run golangci-lint"
+run = "golangci-lint run ./..."
+
+[tasks.test]
+description = "Run tests (Postgres via LECTERN_TEST_POSTGRES_URL or Docker, else skipped)"
+run = "go test ./..."
+
+[tasks.run]
+description = "Run the server against the local data dir"
+depends = ["gen"]
+run = "go run ./cmd/lectern serve"
+
+[tasks.build]
+description = "Build the lectern binary"
+depends = ["gen"]
+run = "CGO_ENABLED=0 go build -trimpath -o bin/lectern ./cmd/lectern"
+
+[tasks.fix]
+description = "Apply the formatters and lint fixes that need no judgement"
+run = "golangci-lint run --fix ./..."

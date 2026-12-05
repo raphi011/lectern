@@ -1,0 +1,7 @@
+/bin/
+/data/
+*.test
+*.out
+
+# Run log of the Stop hook
+.claude/hooks/stop.log

@@ -1,0 +1,119 @@
+name: Release
+
+# Publishes the container image and the Helm chart to GHCR on a version tag:
+#   push of v*.*.* -> ghcr.io/<owner>/lectern:x.y.z, :x.y, :latest, and the chart
+#                     oci://ghcr.io/<owner>/charts/lectern at version x.y.z
+# Pushes to main run CI only (ci.yml).
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # The same checks as pull requests; nothing is published unless they pass.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # ArgoCD deploys the chart from the git tag, so the image it runs is
+      # the appVersion committed there, not the one helm package is given.
+      - name: Chart.yaml matches the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          want="${TAG#v}"
+          for key in version appVersion; do
+            got="$(sed -n "s/^${key}: *\"\{0,1\}\([^\"]*\)\"\{0,1\} *$/\1/p" charts/lectern/Chart.yaml)"
+            if [ "$got" != "$want" ]; then
+              echo "::error file=charts/lectern/Chart.yaml::${key} is '${got}', but the tag is ${TAG}"
+              exit 1
+            fi
+          done
+
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.title=lectern
+            org.opencontainers.image.description=Self-hosted read-later and feed reader
+
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  chart:
+    # The chart's default image tag is its appVersion, which exists as an
+    # image once the tag has been built.
+    needs: [ci, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+
+      - name: Package
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          helm lint charts/lectern
+          helm package charts/lectern --version "$version" --app-version "$version" --destination dist
+
+      - name: Push
+        env:
+          OWNER: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          owner="$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          printf '%s' "$TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
+          helm push dist/lectern-*.tgz "oci://ghcr.io/${owner}/charts"
