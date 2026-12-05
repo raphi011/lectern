@@ -48,7 +48,7 @@ func newApp(t *testing.T, db *store.DB, cfg config.Config) *browser {
 	s.clock = func() time.Time { return time.Now().Add(time.Duration(b.skew.Load())) }
 	// Test sites are served from loopback, which the real fetcher refuses.
 	loopback := func(ap netip.AddrPort) bool { return ap.Addr().IsLoopback() }
-	s.useFetcher(fetch.New().AllowForTest(loopback, 0), t.TempDir())
+	s.useFetcher(fetch.New().AllowForTest(loopback, 0), nil, t.TempDir())
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 	b.base = ts.URL
@@ -320,6 +320,10 @@ func TestRoutes(t *testing.T) {
 		"GET /opds/tags",
 		"GET /opds/tags/{tag}",
 		"GET /opds/articles/{id}/epub",
+		"GET /manifest.webmanifest",
+		"GET /save",
+		"POST /save",
+		"POST /api/articles",
 		"GET /account",
 	}
 	if !slices.Equal(r.patterns, want) {

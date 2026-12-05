@@ -16,6 +16,7 @@ import (
 
 	"github.com/raphi011/lectern/internal/article"
 	"github.com/raphi011/lectern/internal/auth"
+	"github.com/raphi011/lectern/internal/chrome"
 	"github.com/raphi011/lectern/internal/config"
 	"github.com/raphi011/lectern/internal/feed"
 	"github.com/raphi011/lectern/internal/fetch"
@@ -103,7 +104,11 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) (*Server, error) {
 			OnDiscover: s.allowSSOOrigin})
 	}
 	s.auth = auth.New(db, auth.Config{Now: s.now, Log: log, SecureCookie: s.secureCookie})
-	s.useFetcher(fetch.New(), cfg.DataDir)
+	var renderer article.Renderer
+	if cfg.ChromeURL != "" {
+		renderer = chrome.New(cfg.ChromeURL)
+	}
+	s.useFetcher(fetch.New(), renderer, cfg.DataDir)
 	if cfg.BaseURL != nil {
 		if err := s.setBaseURL(cfg.BaseURL); err != nil {
 			return nil, err
@@ -118,8 +123,8 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) (*Server, error) {
 }
 
 // useFetcher builds the services that fetch from the web.
-func (s *Server) useFetcher(f *fetch.Fetcher, dataDir string) {
-	s.articles = article.New(f, dataDir, s.log, s.now)
+func (s *Server) useFetcher(f *fetch.Fetcher, renderer article.Renderer, dataDir string) {
+	s.articles = article.New(f, renderer, dataDir, s.log, s.now)
 	s.feeds = feed.New(f, s.articles, s.log, s.now)
 }
 
@@ -251,7 +256,7 @@ func (s *Server) Handler() http.Handler {
 // session, locale or setup.
 func isInfra(path string) bool {
 	switch path {
-	case "/healthz", "/readyz", "/favicon.ico":
+	case "/healthz", "/readyz", "/favicon.ico", "/manifest.webmanifest":
 		return true
 	}
 	return strings.HasPrefix(path, ui.StaticPrefix)
@@ -320,6 +325,7 @@ func (s *Server) routes(r *router) {
 	s.articleRoutes(r)
 	s.feedRoutes(r)
 	s.exportRoutes(r)
+	s.captureRoutes(r)
 	r.read("/account", s.user(s.accountPage))
 
 	r.fallback(http.HandlerFunc(s.notFound))

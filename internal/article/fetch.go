@@ -28,18 +28,33 @@ const (
 
 // fetch gets the page at rawURL, extracts the article, stores its images
 // and the page, and records the result on the article. Fetch failures are
-// recorded, not returned.
-func (s *Service) fetch(ctx context.Context, sc store.Scoped, id uuid.UUID, rawURL string) error {
+// recorded, not returned. A non-nil html is the page as the user's browser
+// had it, used instead of fetching. A fetched page with nothing to extract
+// is loaded again in the renderer, if there is one, for pages built by
+// scripts.
+func (s *Service) fetch(ctx context.Context, sc store.Scoped, id uuid.UUID, rawURL string, html []byte) error {
 	fctx, cancel := context.WithTimeout(ctx, fetchBudget)
 	defer cancel()
 
-	page, err := s.fetcher.Get(fctx, rawURL, fetch.Page)
-	if err != nil {
+	images := func(urls []string) map[string]string { return s.storeImages(fctx, sc.UserID(), urls) }
+	var page fetch.Result
+	var err error
+	if html != nil {
+		u, _ := fetch.ParseURL(rawURL) // validated by save
+		page = fetch.Result{URL: u, ContentType: "text/html; charset=utf-8", Body: html}
+	} else if page, err = s.fetcher.Get(fctx, rawURL, fetch.Page); err != nil {
 		return s.failed(ctx, sc, id, rawURL, err)
 	}
-	a, err := extract.Page(page.Body, page.ContentType, page.URL, func(urls []string) map[string]string {
-		return s.storeImages(fctx, sc.UserID(), urls)
-	})
+	a, err := extract.Page(page.Body, page.ContentType, page.URL, images)
+	if errors.Is(err, extract.ErrNoContent) && html == nil && s.renderer != nil {
+		rendered, rerr := s.renderer.Render(fctx, page.URL.String())
+		if rerr != nil {
+			s.log.InfoContext(ctx, "article render failed", slog.String("url", rawURL), slog.Any("err", rerr))
+		} else {
+			page = rendered
+			a, err = extract.Page(page.Body, page.ContentType, page.URL, images)
+		}
+	}
 	if err != nil {
 		return s.failed(ctx, sc, id, rawURL, err)
 	}

@@ -22,6 +22,11 @@ extraBaseURLs: []
 # anyone lock sign-in for everyone.
 trustedProxies: []
 
+# DevTools endpoint of a headless Chrome, e.g. http://chrome.chrome.svc:9222, used for pages
+# built by scripts. Empty: none. Lectern does not filter what pages load in it, so restrict
+# that Chrome's egress to public addresses (a NetworkPolicy) and its ingress to lectern.
+chromeURL: ""
+
 log:
   format: json
   level: info

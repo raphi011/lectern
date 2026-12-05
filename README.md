@@ -46,8 +46,11 @@ Every setting is a flag or an environment variable; flags win. `lectern -h` list
 | `LECTERN_OIDC_ISSUER`, `LECTERN_OIDC_CLIENT_ID` | | OpenID Connect provider; unset means password sign-in only |
 | `LECTERN_OIDC_CLIENT_SECRET` or `LECTERN_OIDC_CLIENT_SECRET_FILE` | | Its client secret |
 | `LECTERN_OIDC_NAME` | `SSO` | Label of the "Sign in with …" button |
+| `LECTERN_CHROME_URL` | | DevTools endpoint of a headless Chrome (e.g. `http://chrome:9222`) for pages built by scripts |
 
 Behind a reverse proxy, set `LECTERN_TRUSTED_PROXIES`. Without it every request appears to come from the proxy, all users share one sign-in rate limit, and a few wrong passwords from anyone lock sign-in for everyone.
+
+A page whose text only its scripts put there is loaded again in the headless Chrome, when one is set. Lectern does not filter what such a page loads, so let that Chrome reach public addresses only, and only lectern reach it: `docker run --rm -p 127.0.0.1:9222:9222 chromedp/headless-shell` is fine on one machine; in a cluster, use network policies. Sites that refuse lectern are saved with the bookmarklet on the settings page, which sends the page from your own browser.
 
 Single sign-on creates an account for every identity the provider lets through, so restrict who may use the client at the provider. Register `<base URL>/auth/oidc/callback` there as the redirect URI, once per public URL. A session ends 30 days after its last use and at the latest 90 days after sign-in.
 
