@@ -29,6 +29,7 @@ func (s *Server) feedRoutes(r *router) {
 	r.write(http.MethodPost, "/feeds/{id}", s.user(s.updateFeed))
 	r.write(http.MethodPost, "/feeds/{id}/delete", s.user(s.deleteFeed))
 	r.write(http.MethodPost, "/import/instapaper", s.user(s.importInstapaper))
+	s.siteRoutes(r)
 }
 
 func (s *Server) feedsPage(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +66,8 @@ func (s *Server) feedRows(ctx context.Context, sc store.Scoped, active uuid.UUID
 	for _, f := range feeds {
 		row := ui.FeedRow{ID: f.ID.String(), Title: f.Title, Unsaved: f.Unsaved, Active: f.ID == active}
 		switch {
+		case f.FetchError != "" && f.Kind == feed.KindSite:
+			row.Note, row.Problem = i18n.T(ctx, "feeds.note.siteFailing"), true
 		case f.FetchError != "":
 			row.Note, row.Problem = i18n.T(ctx, "feeds.note.failing"), true
 		case f.LastFetched == nil:
@@ -86,6 +89,10 @@ func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	f := formOf(r, "url")
 	id, err := s.feeds.Add(ctx, sc, f.Value("url"))
+	if errors.Is(err, feed.ErrNoFeed) {
+		seeOther(w, r, sitePath(f.Value("url")))
+		return
+	}
 	if f, ok := withErrors(ctx, f, err); ok {
 		s.renderFeeds(w, r, http.StatusUnprocessableEntity, f)
 		return
@@ -139,6 +146,7 @@ func (s *Server) renderFeed(w http.ResponseWriter, r *http.Request, status int, 
 		Status:  s.feedStatus(ctx, f),
 		Problem: f.FetchError != "",
 		SaveAll: f.SaveAll,
+		Site:    f.Kind == feed.KindSite,
 	}
 	for _, a := range entries {
 		e := ui.EntryRow{ID: a.ID.String(), Title: a.Title, URL: a.URL, Saved: a.SavedAt != nil}
@@ -160,6 +168,13 @@ func (s *Server) feedStatus(ctx context.Context, f feed.Feed) string {
 		return i18n.T(ctx, "feeds.status.waiting")
 	}
 	checked := s.dateLabel(ctx, f.LastFetched.Time)
+	site := f.Kind == feed.KindSite
+	switch {
+	case f.FetchError == "" && site:
+		return i18n.T(ctx, "feeds.status.siteOK", checked)
+	case f.FetchError == article.ErrNoArticle && site:
+		return i18n.T(ctx, "feeds.status.noPosts", checked)
+	}
 	switch f.FetchError {
 	case "":
 		return i18n.T(ctx, "feeds.status.ok", checked)

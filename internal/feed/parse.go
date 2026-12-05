@@ -189,7 +189,12 @@ func plainText(s string, maxLen int) string {
 			b.WriteByte(' ')
 		}
 	}
-	out := strings.Join(strings.Fields(b.String()), " ")
+	return collapse(b.String(), maxLen)
+}
+
+// collapse collapses white space in s and cuts it to max characters.
+func collapse(s string, maxLen int) string {
+	out := strings.Join(strings.Fields(s), " ")
 	if utf8.RuneCountInString(out) > maxLen {
 		r := []rune(out)
 		out = strings.TrimSpace(string(r[:maxLen-1])) + "…"

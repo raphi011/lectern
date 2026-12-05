@@ -104,6 +104,9 @@ func WriteOPML(ctx context.Context, sc store.Scoped, w io.Writer) error {
 	doc := opml{Version: "2.0"}
 	doc.Head.Title = "Lectern"
 	for _, f := range feeds {
+		if f.Kind == KindSite {
+			continue // OPML has no place for a rule
+		}
 		doc.Body.Outlines = append(doc.Body.Outlines, outline{
 			Text: f.Title, Title: f.Title, Type: "rss", XMLURL: f.URL, HTMLURL: f.SiteURL,
 		})

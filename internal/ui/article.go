@@ -102,7 +102,31 @@ type FeedView struct {
 	// Problem means the last check failed.
 	Problem bool
 	SaveAll bool
+	// Site means it is a site read with a rule, not a feed.
+	Site    bool
 	Entries []EntryRow
+}
+
+// SiteView is the preview of a site without a feed: what detection found,
+// the rule and the posts it reads.
+type SiteView struct {
+	// Form holds the address, the rule and the settings.
+	Form Form
+	// Checked means the address was fetched; Steps and Entries are its
+	// outcome.
+	Checked bool
+	// Steps say what each detection step found; none for the user's rule.
+	Steps []SiteStep
+	// Feed is a feed the page advertises, to follow instead.
+	Feed    string
+	Entries []EntryRow
+	SaveAll bool
+}
+
+// SiteStep is one detection step, already translated.
+type SiteStep struct {
+	Text  string
+	Found bool
 }
 
 // EntryRow is one entry of a feed.

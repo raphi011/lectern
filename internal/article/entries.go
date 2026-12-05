@@ -3,6 +3,7 @@ package article
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,7 +33,9 @@ type Entry struct {
 func AddEntries(ctx context.Context, q store.Querier, user, feed uuid.UUID, entries []Entry, now time.Time) (added map[uuid.UUID]string, err error) {
 	cutoff := now.Add(-EntryRetention)
 	added = map[uuid.UUID]string{}
-	for _, e := range entries {
+	// Sources list newest first; adding the last first gives the first the
+	// newest id, so undated entries keep their order (FeedEntries).
+	for _, e := range slices.Backward(entries) {
 		u, err := fetch.ParseURL(e.URL)
 		if err != nil || len(u.String()) > maxURLLen || (e.Published != nil && e.Published.Before(cutoff)) {
 			continue

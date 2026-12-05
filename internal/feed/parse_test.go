@@ -88,7 +88,7 @@ func TestDiscover(t *testing.T) {
 
 func TestBackoff(t *testing.T) {
 	for n, want := range map[int]string{1: "2h0m0s", 2: "4h0m0s", 4: "16h0m0s", 5: "24h0m0s", 50: "24h0m0s"} {
-		if got := backoff(n).String(); got != want {
+		if got := backoff(Interval, n).String(); got != want {
 			t.Errorf("backoff(%d) = %s, want %s", n, got, want)
 		}
 	}

@@ -127,11 +127,12 @@ func TestFollowAndRefresh(t *testing.T) {
 		b.publish("/old", c.now.Add(-40*24*time.Hour))
 		b.publish("/one", c.now.Add(-2*time.Hour))
 
-		for _, bad := range []string{"nope", b.URL + "/a-post"} {
-			var fe form.FieldErrors
-			if _, err := svc.Add(ctx, sc, bad); !errors.As(err, &fe) || fe["url"] == "" {
-				t.Errorf("Add(%q) = %v, want a url error", bad, err)
-			}
+		var fe form.FieldErrors
+		if _, err := svc.Add(ctx, sc, "nope"); !errors.As(err, &fe) || fe["url"] == "" {
+			t.Errorf("Add(nope) = %v, want a url error", err)
+		}
+		if _, err := svc.Add(ctx, sc, b.URL+"/a-post"); !errors.Is(err, feed.ErrNoFeed) {
+			t.Errorf("Add(page without a feed) = %v, want ErrNoFeed", err)
 		}
 
 		// The page advertises the feed; the old post is outside the window.
@@ -188,7 +189,6 @@ func TestFollowAndRefresh(t *testing.T) {
 		if err := feed.Update(ctx, sc, id, feed.Settings{SaveAll: true, Tags: "go, Go , testing"}, c.Now()); err != nil {
 			t.Fatal(err)
 		}
-		var fe form.FieldErrors
 		if err := feed.Update(ctx, sc, id, feed.Settings{Tags: strings.Repeat("x", 65)}, c.Now()); !errors.As(err, &fe) {
 			t.Errorf("long tag = %v", err)
 		}

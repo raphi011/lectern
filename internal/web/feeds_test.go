@@ -47,8 +47,8 @@ func TestFeeds(t *testing.T) {
 		if _, _, body := b.get("/feeds"); !strings.Contains(body, "follow any feeds yet") {
 			t.Errorf("empty feeds page:\n%s", body)
 		}
-		if status, _, body := b.post("/feeds", url.Values{"url": {site.URL + "/bread"}}); status != http.StatusUnprocessableEntity || !strings.Contains(body, "No RSS or Atom feed") {
-			t.Errorf("page without a feed = %d", status)
+		if status, loc, _ := b.post("/feeds", url.Values{"url": {site.URL + "/bread"}}); status != http.StatusSeeOther || loc != "/feeds/site?url="+url.QueryEscape(site.URL+"/bread") {
+			t.Errorf("page without a feed = %d %q, want the site preview", status, loc)
 		}
 		status, loc, _ := b.post("/feeds", url.Values{"url": {blog.URL + "/atom"}})
 		if status != http.StatusSeeOther || !feedPath.MatchString(loc) {
@@ -151,6 +151,55 @@ func TestImportInstapaper(t *testing.T) {
 		read := regexp.MustCompile(`href="(/articles/[0-9a-f-]{36})"`).FindStringSubmatch(body)
 		if _, _, body := b.get(read[1]); !strings.Contains(body, `href="/library?tag=Recipes"`) {
 			t.Errorf("reader shows no tag link:\n%s", body)
+		}
+	})
+}
+
+func TestFollowSite(t *testing.T) {
+	storetest.Each(t, func(t *testing.T, db *store.DB) {
+		b := newApp(t, db, config.Config{})
+		b.setup()
+		site := testSite(t)
+		blog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<html><head><title>Bakery news</title></head><body><nav><a href="/a">A</a><a href="/b">B</a><a href="/c">C</a></nav><ul>
+<li><a class="post" href="`+site.URL+`/rye">Rye that keeps for a week</a></li>
+<li><a class="post" href="`+site.URL+`/spelt">Spelt without the crumble</a></li>
+<li><a class="post" href="`+site.URL+`/wheat">Wheat, slowly</a></li></ul></body></html>`)
+		}))
+		t.Cleanup(blog.Close)
+
+		if status, _, body := b.get("/feeds/site"); status != http.StatusOK || strings.Contains(body, "Follow this site") {
+			t.Errorf("empty site page = %d", status)
+		}
+		// Links to other hosts are not a list of the site's posts.
+		_, _, body := b.get("/feeds/site?url=" + url.QueryEscape(blog.URL+"/") + "&detect=1")
+		if !strings.Contains(body, "Repeating list of posts: not found") {
+			t.Fatalf("detection across hosts:\n%s", body)
+		}
+		// The user writes the rule.
+		q := url.Values{"url": {blog.URL + "/"}, "list": {blog.URL + "/"}, "title": {"Bakery news"}, "link_selector": {"a.post"}}
+		_, _, body = b.get("/feeds/site?" + q.Encode())
+		if !strings.Contains(body, "Posts found: 3") || !strings.Contains(body, "Spelt without the crumble") {
+			t.Fatalf("preview of the rule:\n%s", body)
+		}
+		q.Set("link_selector", "a[")
+		if status, _, body := b.get("/feeds/site?" + q.Encode()); status != http.StatusUnprocessableEntity || !strings.Contains(body, "CSS selector") {
+			t.Errorf("bad selector = %d", status)
+		}
+		q.Set("link_selector", "a.post")
+		q.Set("save_all", "1")
+		q.Set("tags", "baking")
+		status, loc, _ := b.post("/feeds/sites", q)
+		if status != http.StatusSeeOther || !feedPath.MatchString(loc) {
+			t.Fatalf("follow site = %d %q", status, loc)
+		}
+		_, _, body = b.get(loc)
+		if !strings.Contains(body, "Bakery news") || !strings.Contains(body, "every 6 hours") || strings.Count(body, "In library") != 3 {
+			t.Errorf("site page:\n%s", body)
+		}
+		if _, _, body := b.get("/library"); !strings.Contains(body, "Slow bread") {
+			t.Error("save every entry did not save the posts")
 		}
 	})
 }

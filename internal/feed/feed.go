@@ -35,9 +35,14 @@ const (
 // ErrNotFound means the user has no feed with that id.
 var ErrNotFound = errors.New("feed: not found")
 
-// Feed is a feed the user follows.
+// ErrNoFeed means a page advertises no feed; it may be followed as a site
+// (Preview, AddSite).
+var ErrNoFeed = errors.New("feed: page advertises no feed")
+
+// Feed is a feed the user follows, or a site without one (Kind).
 type Feed struct {
 	ID          uuid.UUID          `db:"id"`
+	Kind        string             `db:"kind"`
 	URL         string             `db:"url"`
 	Title       string             `db:"title"`
 	SiteURL     string             `db:"site_url"`
@@ -48,9 +53,23 @@ type Feed struct {
 	FetchError  article.FetchError `db:"fetch_error"`
 	ErrorCount  int                `db:"error_count"`
 	LastFetched *store.Time        `db:"last_fetched_at"`
+	LinkSel     string             `db:"link_selector"`
+	TitleSel    string             `db:"title_selector"`
+	DateSel     string             `db:"date_selector"`
 	// Unsaved is how many of its entries are not in the library; set by
 	// List only.
 	Unsaved int `db:"unsaved"`
+}
+
+// Rule is how a site's posts are read; zero for feeds.
+func (f Feed) Rule() Rule { return Rule{Link: f.LinkSel, Title: f.TitleSel, Date: f.DateSel} }
+
+// Interval is how often it is checked.
+func (f Feed) Interval() time.Duration {
+	if f.Kind == KindSite {
+		return SiteInterval
+	}
+	return Interval
 }
 
 // Tags returns the names in DefaultTags.
@@ -59,8 +78,8 @@ func (f Feed) Tags() []string {
 	return names
 }
 
-const columns = `id, url, title, site_url, save_all, default_tags, etag, last_modified, fetch_error, error_count,
-	last_fetched_at, 0 AS unsaved`
+const columns = `id, kind, url, title, site_url, save_all, default_tags, link_selector, title_selector, date_selector,
+	etag, last_modified, fetch_error, error_count, last_fetched_at, 0 AS unsaved`
 
 // Service follows feeds.
 type Service struct {
@@ -78,7 +97,8 @@ func New(fetcher *fetch.Fetcher, articles *article.Service, log *slog.Logger, no
 // Add follows the feed at rawURL, or the one the page at rawURL
 // advertises, fetches its entries and returns its id. A feed the user
 // already follows is not added twice. Invalid input and feeds that can't
-// be fetched or read are a form.FieldErrors for field "url".
+// be fetched or read are a form.FieldErrors for field "url"; a page that
+// advertises no feed is ErrNoFeed.
 func (s *Service) Add(ctx context.Context, sc store.Scoped, rawURL string) (uuid.UUID, error) {
 	u, err := fetch.ParseURL(rawURL)
 	if err != nil || len(u.String()) > maxURLLen {
@@ -93,7 +113,7 @@ func (s *Service) Add(ctx context.Context, sc store.Scoped, rawURL string) (uuid
 	if !isFeed(res.ContentType) {
 		href := discover(res.Body, res.ContentType, res.URL)
 		if href == "" {
-			return uuid.Nil, form.FieldErrors{"url": "feed.error.none"}
+			return uuid.Nil, ErrNoFeed
 		}
 		if res, err = s.fetcher.Get(fctx, href, fetch.Feed); err != nil {
 			return uuid.Nil, form.FieldErrors{"url": "feed.error.unreachable"}
@@ -144,9 +164,9 @@ func title(t string, u *url.URL) string {
 	return strings.TrimPrefix(u.Hostname(), "www.")
 }
 
-// Refresh checks a feed for new entries, adds them, prunes old unsaved
-// ones and records when to check next. A failed check is recorded on the
-// feed, not returned; the error is for storage failures.
+// Refresh checks a feed or site for new entries, adds them, prunes old
+// unsaved ones and records when to check next. A failed check is recorded
+// on the feed, not returned; the error is for storage failures.
 func (s *Service) Refresh(ctx context.Context, sc store.Scoped, id uuid.UUID) error {
 	f, err := Get(ctx, sc, id)
 	if err != nil {
@@ -161,10 +181,7 @@ func (s *Service) Refresh(ctx context.Context, sc store.Scoped, id uuid.UUID) er
 	if err != nil {
 		return s.record(ctx, sc, f, article.Classify(err), err)
 	}
-	if !isFeed(res.ContentType) {
-		return s.record(ctx, sc, f, article.ErrNoArticle, errNotFeed)
-	}
-	doc, err := parse(res.Body, res.URL)
+	doc, err := s.read(f, res)
 	if err != nil {
 		return s.record(ctx, sc, f, article.ErrNoArticle, err)
 	}
@@ -186,7 +203,7 @@ func (s *Service) Refresh(ctx context.Context, sc store.Scoped, id uuid.UUID) er
 				error_count = 0, last_fetched_at = ?, next_fetch_at = ?, updated_at = ?
 			WHERE user_id = ? AND id = ?`,
 			title(doc.Title, res.URL), doc.SiteURL, res.Validators.ETag, res.Validators.LastModified,
-			store.T(now), store.T(now.Add(Interval)), store.T(now), sc.UserID(), f.ID)
+			store.T(now), store.T(now.Add(f.Interval())), store.T(now), sc.UserID(), f.ID)
 		return err
 	})
 	if err != nil {
@@ -195,15 +212,41 @@ func (s *Service) Refresh(ctx context.Context, sc store.Scoped, id uuid.UUID) er
 	return s.saveAll(ctx, sc, f, added)
 }
 
+// errNoPosts means a site's rule found no posts on its list page.
+var errNoPosts = errors.New("feed: rule finds no posts")
+
+// read parses a fetched feed, or applies a site's rule to its list page.
+func (s *Service) read(f Feed, res fetch.Result) (document, error) {
+	if f.Kind != KindSite {
+		if !isFeed(res.ContentType) {
+			return document{}, errNotFeed
+		}
+		return parse(res.Body, res.URL)
+	}
+	c, err := f.Rule().compile()
+	if err != nil {
+		return document{}, err
+	}
+	p, err := parsePage(res, f.SiteURL)
+	if err != nil {
+		return document{}, err
+	}
+	doc := document{Title: f.Title, SiteURL: f.SiteURL, Entries: p.entries(c)}
+	if len(doc.Entries) == 0 {
+		return document{}, errNoPosts
+	}
+	return doc, nil
+}
+
 // record stores the outcome of a check that added nothing: code "" for an
 // unchanged feed, else why it failed, with the wait backing off.
 func (s *Service) record(ctx context.Context, sc store.Scoped, f Feed, code article.FetchError, cause error) error {
 	now := s.now()
 	errs := 0
-	wait := Interval
+	wait := f.Interval()
 	if code != "" {
 		errs = f.ErrorCount + 1
-		wait = backoff(errs)
+		wait = backoff(f.Interval(), errs)
 		s.log.InfoContext(ctx, "feed check failed", slog.String("feed", f.ID.String()), slog.String("url", f.URL),
 			slog.String("reason", string(code)), slog.Int("failures", errs), slog.Any("err", cause))
 	}
@@ -219,9 +262,10 @@ func (s *Service) record(ctx context.Context, sc store.Scoped, f Feed, code arti
 	})
 }
 
-// backoff is the wait after n failed checks in a row.
-func backoff(n int) time.Duration {
-	wait := Interval
+// backoff is the wait after n failed checks in a row of a source checked
+// every interval.
+func backoff(interval time.Duration, n int) time.Duration {
+	wait := interval
 	for range min(n, 10) {
 		wait *= 2
 	}
@@ -263,8 +307,8 @@ func Get(ctx context.Context, sc store.Scoped, id uuid.UUID) (Feed, error) {
 // are not in the library.
 func List(ctx context.Context, sc store.Scoped) ([]Feed, error) {
 	var out []Feed
-	if err := sc.Read().Select(ctx, &out, `SELECT id, url, title, site_url, save_all, default_tags, etag, last_modified,
-			fetch_error, error_count, last_fetched_at,
+	if err := sc.Read().Select(ctx, &out, `SELECT id, kind, url, title, site_url, save_all, default_tags, link_selector,
+			title_selector, date_selector, etag, last_modified, fetch_error, error_count, last_fetched_at,
 			(SELECT count(*) FROM articles a WHERE a.user_id = feeds.user_id AND a.feed_id = feeds.id
 				AND a.saved_at IS NULL) AS unsaved
 		FROM feeds WHERE user_id = ? ORDER BY lower(title), id`, sc.UserID()); err != nil {

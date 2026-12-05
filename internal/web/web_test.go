@@ -305,6 +305,8 @@ func TestRoutes(t *testing.T) {
 		"POST /feeds/{id}",
 		"POST /feeds/{id}/delete",
 		"POST /import/instapaper",
+		"GET /feeds/site",
+		"POST /feeds/sites",
 		"GET /account",
 	}
 	if !slices.Equal(r.patterns, want) {
