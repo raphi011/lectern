@@ -48,13 +48,19 @@ func (v View) query() (filter, column string) {
 const listColumns = `id, url, title, site, author, published_at, excerpt, '' AS markdown, word_count, fetch_status,
 	fetch_error, saved_at, archived_at, starred_at, created_at, updated_at`
 
-// List returns a page of the user's articles in v, newest first. after is
-// the cursor of the previous page, "" for the first. next is the cursor of
-// the following page, "" on the last one.
-func List(ctx context.Context, sc store.Scoped, v View, after string) (articles []Article, next string, err error) {
+// List returns a page of the user's articles in v, newest first, only
+// those tagged tag unless it is "". after is the cursor of the previous
+// page, "" for the first. next is the cursor of the following page, "" on
+// the last one.
+func List(ctx context.Context, sc store.Scoped, v View, tag, after string) (articles []Article, next string, err error) {
 	filter, column := v.query()
 	q := `SELECT ` + listColumns + ` FROM articles WHERE user_id = ? AND ` + filter
 	args := []any{sc.UserID()}
+	if tag != "" {
+		q += ` AND EXISTS (SELECT 1 FROM article_tags at JOIN tags t ON t.id = at.tag_id
+			WHERE at.user_id = articles.user_id AND at.article_id = articles.id AND t.name_key = ?)`
+		args = append(args, strings.ToLower(tag))
+	}
 	if at, id, ok := parseCursor(after); ok {
 		q += ` AND (` + column + ` < ? OR (` + column + ` = ? AND id < ?))`
 		args = append(args, at, at, id)

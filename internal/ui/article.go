@@ -13,7 +13,9 @@ import (
 type LibraryView struct {
 	Form Form
 	// View is the list shown: "unread", "starred" or "archive".
-	View     string
+	View string
+	// Tag limits the list to articles with this tag, if not "".
+	Tag      string
 	Articles []ArticleRow
 	// Next is the link to the following page, or "".
 	Next string
@@ -31,6 +33,8 @@ type ArticleRow struct {
 	Archived bool
 	// Failed means fetching it did not work; it has no text yet.
 	Failed bool
+	// Pending means it is waiting to be fetched.
+	Pending bool
 }
 
 // ReaderView is one article.
@@ -49,6 +53,7 @@ type ReaderView struct {
 	Archived  bool
 	// Problem is the translated reason the article has no text, or "".
 	Problem string
+	Tags    []string
 }
 
 // md renders article markdown. Raw HTML in it is dropped and dangerous
@@ -61,4 +66,51 @@ func markdown(src string) templ.Component {
 	return templ.ComponentFunc(func(_ context.Context, w io.Writer) error {
 		return md.Convert([]byte(src), w)
 	})
+}
+
+// FeedsView is the feeds page: the add form, imports and the feed list.
+type FeedsView struct {
+	Form  Form
+	Feeds []FeedRow
+}
+
+// FeedRow is one feed in the list.
+type FeedRow struct {
+	ID    string
+	Title string
+	// Note is an already-translated line under the title, or "".
+	Note string
+	// Problem means Note says checking it fails.
+	Problem bool
+	// Unsaved is how many of its entries are not in the library.
+	Unsaved int
+	// Active marks the feed shown beside the list.
+	Active bool
+}
+
+// FeedView is one feed: its entries and settings.
+type FeedView struct {
+	// Feeds is the list shown beside it on wide screens.
+	Feeds   []FeedRow
+	Form    Form
+	ID      string
+	Title   string
+	URL     string
+	SiteURL string
+	// Status says how checking it goes, already translated.
+	Status string
+	// Problem means the last check failed.
+	Problem bool
+	SaveAll bool
+	Entries []EntryRow
+}
+
+// EntryRow is one entry of a feed.
+type EntryRow struct {
+	ID    string
+	Title string
+	URL   string
+	// When is the already-formatted date it was published or found.
+	When  string
+	Saved bool
 }

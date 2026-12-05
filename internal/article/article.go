@@ -108,11 +108,11 @@ func (s *Service) Save(ctx context.Context, sc store.Scoped, rawURL string) (uui
 				word_count, fetch_status, fetch_error, saved_at, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, '', '', '', 0, 'pending', '', ?, ?, ?)
 			ON CONFLICT (user_id, url_key) DO NOTHING`,
-			id, sc.UserID(), u.String(), urlKey(u), u.String(), strings.TrimPrefix(u.Hostname(), "www."), now, now, now); err != nil {
+			id, sc.UserID(), u.String(), Key(u), u.String(), strings.TrimPrefix(u.Hostname(), "www."), now, now, now); err != nil {
 			return err
 		}
 		if err := q.QueryRow(ctx, `SELECT id, fetch_status FROM articles WHERE user_id = ? AND url_key = ?`,
-			sc.UserID(), urlKey(u)).Scan(&id, &status); err != nil {
+			sc.UserID(), Key(u)).Scan(&id, &status); err != nil {
 			return err
 		}
 		_, err := q.Exec(ctx, `UPDATE articles SET saved_at = ?, archived_at = NULL, updated_at = ?
@@ -186,10 +186,10 @@ func setFlag(ctx context.Context, sc store.Scoped, id uuid.UUID, column string, 
 	})
 }
 
-// urlKey normalises a link for spotting duplicates: scheme and host in
+// Key normalises a link for spotting duplicates: scheme and host in
 // lower case, no default port, fragment or tracking parameters, and "/"
 // for an empty path.
-func urlKey(u *url.URL) string {
+func Key(u *url.URL) string {
 	k := *u
 	k.Scheme = strings.ToLower(k.Scheme)
 	host := strings.ToLower(k.Hostname())

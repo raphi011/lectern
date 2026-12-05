@@ -54,7 +54,7 @@ func (s *Service) fetch(ctx context.Context, sc store.Scoped, id uuid.UUID, rawU
 	}
 	now := store.T(s.now())
 	return sc.Tx(ctx, func(ctx context.Context, q store.Querier) error {
-		_, err := q.Exec(ctx, `UPDATE articles SET title = ?, site = ?, author = ?, published_at = ?, excerpt = ?,
+		_, err := q.Exec(ctx, `UPDATE articles SET title = ?, site = ?, author = ?, published_at = COALESCE(?, published_at), excerpt = ?,
 				markdown = ?, word_count = ?, fetch_status = 'done', fetch_error = '', updated_at = ?
 			WHERE user_id = ? AND id = ?`,
 			a.Title, a.Site, a.Author, published, a.Excerpt, a.Markdown, a.WordCount, now, sc.UserID(), id)
@@ -67,7 +67,7 @@ func (s *Service) fetch(ctx context.Context, sc store.Scoped, id uuid.UUID, rawU
 
 // failed records why fetching an article failed.
 func (s *Service) failed(ctx context.Context, sc store.Scoped, id uuid.UUID, rawURL string, cause error) error {
-	code := classify(cause)
+	code := Classify(cause)
 	s.log.InfoContext(ctx, "article fetch failed", slog.String("article", id.String()),
 		slog.String("url", rawURL), slog.String("reason", string(code)), slog.Any("err", cause))
 	return sc.Tx(ctx, func(ctx context.Context, q store.Querier) error {
@@ -80,7 +80,8 @@ func (s *Service) failed(ctx context.Context, sc store.Scoped, id uuid.UUID, raw
 	})
 }
 
-func classify(err error) FetchError {
+// Classify says why a fetch failed, as stored in fetch_error.
+func Classify(err error) FetchError {
 	var status *fetch.StatusError
 	switch {
 	case errors.Is(err, fetch.ErrBlockedAddress), errors.Is(err, fetch.ErrBadURL):

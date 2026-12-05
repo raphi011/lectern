@@ -46,6 +46,8 @@ var (
 	ErrContentType = errors.New("fetch: unsupported content type")
 	// ErrTooManyRedirects: more than five redirects.
 	ErrTooManyRedirects = errors.New("fetch: too many redirects")
+	// ErrNotModified: the server answered 304 to a conditional request.
+	ErrNotModified = errors.New("fetch: not modified")
 	// errNetwork wraps network failures.
 	errNetwork = errors.New("fetch: network")
 )
@@ -62,7 +64,16 @@ type Kind int
 const (
 	Page Kind = iota
 	Image
+	// Feed is an RSS or Atom document, or a page that may advertise one.
+	Feed
 )
+
+// Validators are what a response said about its version, sent back on
+// the next request so an unchanged resource answers 304.
+type Validators struct {
+	ETag         string
+	LastModified string
+}
 
 // Result is a fetched body.
 type Result struct {
@@ -70,6 +81,7 @@ type Result struct {
 	URL         *url.URL
 	ContentType string
 	Body        []byte
+	Validators  Validators
 }
 
 // Fetcher fetches from public addresses only. It must never be pointed at
@@ -127,8 +139,15 @@ func (f *Fetcher) AllowForTest(fn func(netip.AddrPort) bool, timeout time.Durati
 	return f
 }
 
-// Get fetches rawURL, expecting a page (HTML or XHTML) or an image.
+// Get fetches rawURL, expecting a page (HTML or XHTML), an image or a
+// feed.
 func (f *Fetcher) Get(ctx context.Context, rawURL string, kind Kind) (Result, error) {
+	return f.GetIfChanged(ctx, rawURL, kind, Validators{})
+}
+
+// GetIfChanged is Get as a conditional request: it returns ErrNotModified
+// when the server says the resource is unchanged since v.
+func (f *Fetcher) GetIfChanged(ctx context.Context, rawURL string, kind Kind, v Validators) (Result, error) {
 	u, err := ParseURL(rawURL)
 	if err != nil {
 		return Result{}, err
@@ -140,11 +159,20 @@ func (f *Fetcher) Get(ctx context.Context, rawURL string, kind Kind) (Result, er
 		return Result{}, ErrBadURL
 	}
 	req.Header.Set("User-Agent", userAgent)
+	if v.ETag != "" {
+		req.Header.Set("If-None-Match", v.ETag)
+	}
+	if v.LastModified != "" {
+		req.Header.Set("If-Modified-Since", v.LastModified)
+	}
 	limit := int64(MaxPageBytes)
-	if kind == Image {
+	switch kind {
+	case Image:
 		limit = MaxImageBytes
 		req.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,image/gif,image/svg+xml;q=0.9,*/*;q=0.1")
-	} else {
+	case Feed:
+		req.Header.Set("Accept", "application/rss+xml,application/atom+xml,application/xml;q=0.9,text/xml;q=0.9,text/html;q=0.5,*/*;q=0.1")
+	default:
 		req.Header.Set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1")
 	}
 	res, err := f.client.Do(req)
@@ -152,6 +180,9 @@ func (f *Fetcher) Get(ctx context.Context, rawURL string, kind Kind) (Result, er
 		return Result{}, unwrap(err)
 	}
 	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode == http.StatusNotModified && (v.ETag != "" || v.LastModified != "") {
+		return Result{}, ErrNotModified
+	}
 	if res.StatusCode != http.StatusOK {
 		return Result{}, &StatusError{Code: res.StatusCode}
 	}
@@ -169,7 +200,9 @@ func (f *Fetcher) Get(ctx context.Context, rawURL string, kind Kind) (Result, er
 	if int64(len(body)) > limit {
 		return Result{}, ErrTooLarge
 	}
-	return Result{URL: res.Request.URL, ContentType: ct, Body: body}, nil
+	return Result{URL: res.Request.URL, ContentType: ct, Body: body, Validators: Validators{
+		ETag: res.Header.Get("ETag"), LastModified: res.Header.Get("Last-Modified"),
+	}}, nil
 }
 
 // unwrap surfaces the sentinel errors from inside url.Error and
@@ -220,11 +253,24 @@ func acceptable(contentType string, kind Kind) bool {
 	if err != nil {
 		return false
 	}
-	if kind == Image {
+	switch kind {
+	case Image:
 		_, ok := ImageTypes[mt]
 		return ok
+	case Feed:
+		return FeedType(mt) || mt == "text/html" || mt == "application/xhtml+xml"
 	}
 	return mt == "text/html" || mt == "application/xhtml+xml"
+}
+
+// FeedType reports whether a media type may hold an RSS or Atom document.
+// Many servers send feeds as plain XML.
+func FeedType(mediaType string) bool {
+	switch mediaType {
+	case "application/rss+xml", "application/atom+xml", "application/rdf+xml", "application/xml", "text/xml":
+		return true
+	}
+	return false
 }
 
 // Special-purpose ranges that IsGlobalUnicast and IsPrivate let through.

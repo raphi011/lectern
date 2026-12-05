@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/raphi011/lectern/internal/article"
 	"github.com/raphi011/lectern/internal/auth"
 	"github.com/raphi011/lectern/internal/config"
 	"github.com/raphi011/lectern/internal/fetch"
@@ -49,7 +48,7 @@ func newApp(t *testing.T, db *store.DB, cfg config.Config) *browser {
 	s.clock = func() time.Time { return time.Now().Add(time.Duration(b.skew.Load())) }
 	// Test sites are served from loopback, which the real fetcher refuses.
 	loopback := func(ap netip.AddrPort) bool { return ap.Addr().IsLoopback() }
-	s.articles = article.New(fetch.New().AllowForTest(loopback, 0), t.TempDir(), slog.New(slog.DiscardHandler), s.now)
+	s.useFetcher(fetch.New().AllowForTest(loopback, 0), t.TempDir())
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(ts.Close)
 	b.base = ts.URL
@@ -296,7 +295,16 @@ func TestRoutes(t *testing.T) {
 		"POST /articles/{id}/archive",
 		"POST /articles/{id}/star",
 		"POST /articles/{id}/refetch",
+		"POST /articles/{id}/save",
 		"GET /img/{name}",
+		"GET /feeds",
+		"POST /feeds",
+		"GET /feeds/export.opml",
+		"POST /feeds/import",
+		"GET /feeds/{id}",
+		"POST /feeds/{id}",
+		"POST /feeds/{id}/delete",
+		"POST /import/instapaper",
 		"GET /account",
 	}
 	if !slices.Equal(r.patterns, want) {

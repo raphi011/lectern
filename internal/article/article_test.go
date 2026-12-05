@@ -178,14 +178,14 @@ func TestListViewsAndPaging(t *testing.T) {
 			}
 			ids = append(ids, id.String())
 		}
-		first, next, err := article.List(ctx, sc, article.Unread, "")
+		first, next, err := article.List(ctx, sc, article.Unread, "", "")
 		if err != nil || len(first) != article.PageSize || next == "" {
 			t.Fatalf("first page: %d, %q, %v", len(first), next, err)
 		}
 		if first[0].ID.String() != ids[len(ids)-1] {
 			t.Error("newest article is not first")
 		}
-		rest, next, err := article.List(ctx, sc, article.Unread, next)
+		rest, next, err := article.List(ctx, sc, article.Unread, "", next)
 		if err != nil || len(rest) != 3 || next != "" {
 			t.Fatalf("second page: %d, %q, %v", len(rest), next, err)
 		}
@@ -201,12 +201,12 @@ func TestListViewsAndPaging(t *testing.T) {
 			t.Fatal(err)
 		}
 		for v, want := range map[article.View]int{article.Starred: 1, article.Archived: 1} {
-			got, _, err := article.List(ctx, sc, v, "")
+			got, _, err := article.List(ctx, sc, v, "", "")
 			if err != nil || len(got) != want || got[0].ID != a {
 				t.Errorf("%s: %d articles, %v", v, len(got), err)
 			}
 		}
-		if got, _, _ := article.List(ctx, sc, article.Unread, ""); got[0].ID == a {
+		if got, _, _ := article.List(ctx, sc, article.Unread, "", ""); got[0].ID == a {
 			t.Error("archived article still unread")
 		}
 	})
@@ -242,7 +242,7 @@ func TestIsolation(t *testing.T) {
 		if err := svc.Refetch(ctx, ben, id); !errors.Is(err, article.ErrNotFound) {
 			t.Errorf("ben Refetch = %v", err)
 		}
-		if got, _, _ := article.List(ctx, ben, article.Unread, ""); len(got) != 0 {
+		if got, _, _ := article.List(ctx, ben, article.Unread, "", ""); len(got) != 0 {
 			t.Errorf("ben lists %d articles", len(got))
 		}
 		if _, _, err := svc.OpenImage(ben, name); !errors.Is(err, article.ErrNoImage) {
@@ -268,7 +268,7 @@ func TestURLKey(t *testing.T) {
 		"https://[2001:db8::1]:443/":             "https://[2001:db8::1]/",
 	} {
 		if got := article.URLKey(in); got != want {
-			t.Errorf("urlKey(%q) = %q, want %q", in, got, want)
+			t.Errorf("Key(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

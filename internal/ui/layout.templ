@@ -8,6 +8,7 @@ type NavItem int
 const (
 	NavNone NavItem = iota
 	NavLibrary
+	NavFeeds
 	NavAccount
 )
 
@@ -26,6 +27,8 @@ type Page struct {
 	Theme string
 	// User is the signed-in user, or nil.
 	User *Viewer
+	// Wide gives the content room for a side column on wide screens.
+	Wide bool
 }
 
 func fontFaces() string {
@@ -76,6 +79,7 @@ templ Layout(p Page) {
 				<a class="nav__brand" href="/">Lectern</a>
 				<div class="nav__links">
 					@navLink("/library", i18n.T(ctx, "nav.library"), p.Active == NavLibrary)
+					@navLink("/feeds", i18n.T(ctx, "nav.feeds"), p.Active == NavFeeds)
 				</div>
 				if p.User != nil {
 					<div class="nav__foot">
@@ -84,7 +88,13 @@ templ Layout(p Page) {
 				}
 			</nav>
 			<main class="main" id="main">
-				<div class="content">
+				<div
+					if p.Wide {
+						class="content content--wide"
+					} else {
+						class="content"
+					}
+				>
 					<div class="page-head">
 						<h1 class="page-title">{ p.Title }</h1>
 						if p.User != nil && p.Active != NavAccount {
@@ -120,8 +130,9 @@ templ ErrorPage(p Page, body string) {
 	}
 }
 
-// Account shows who is signed in and the way out. p.User must be set.
-templ Account(p Page) {
+// Account shows who is signed in, imports and the way out. p.User must
+// be set.
+templ Account(p Page, f Form) {
 	@Layout(p) {
 		<dl class="facts">
 			<dt>{ i18n.T(ctx, "account.name") }</dt>
@@ -129,6 +140,11 @@ templ Account(p Page) {
 			<dt>{ i18n.T(ctx, "account.username") }</dt>
 			<dd>{ p.User.Username }</dd>
 		</dl>
+		<section class="section" aria-labelledby="import-title">
+			<h2 class="section__title" id="import-title">{ i18n.T(ctx, "import.instapaper.title") }</h2>
+			<p class="section__lead">{ i18n.T(ctx, "import.instapaper.lead") }</p>
+			@uploadForm("/import/instapaper", "instapaper-file", ".csv,text/csv", i18n.T(ctx, "import.instapaper.file"), i18n.T(ctx, "import.submit"), f)
+		</section>
 		@postButton("/signout", i18n.T(ctx, "account.signout"), "btn btn--quiet", nil)
 	}
 }

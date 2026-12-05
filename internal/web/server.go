@@ -17,8 +17,10 @@ import (
 	"github.com/raphi011/lectern/internal/article"
 	"github.com/raphi011/lectern/internal/auth"
 	"github.com/raphi011/lectern/internal/config"
+	"github.com/raphi011/lectern/internal/feed"
 	"github.com/raphi011/lectern/internal/fetch"
 	"github.com/raphi011/lectern/internal/i18n"
+	"github.com/raphi011/lectern/internal/jobs"
 	"github.com/raphi011/lectern/internal/sso"
 	"github.com/raphi011/lectern/internal/store"
 	"github.com/raphi011/lectern/internal/ui"
@@ -51,6 +53,8 @@ type Server struct {
 	auth *auth.Service
 	// articles saves and fetches articles.
 	articles *article.Service
+	// feeds follows feeds.
+	feeds *feed.Service
 
 	// sso signs users in with the OIDC provider; nil without one.
 	sso *sso.Client
@@ -99,7 +103,7 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) (*Server, error) {
 			OnDiscover: s.allowSSOOrigin})
 	}
 	s.auth = auth.New(db, auth.Config{Now: s.now, Log: log, SecureCookie: s.secureCookie})
-	s.articles = article.New(fetch.New(), cfg.DataDir, log, s.now)
+	s.useFetcher(fetch.New(), cfg.DataDir)
 	if cfg.BaseURL != nil {
 		if err := s.setBaseURL(cfg.BaseURL); err != nil {
 			return nil, err
@@ -113,6 +117,19 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) (*Server, error) {
 	return s, nil
 }
 
+// useFetcher builds the services that fetch from the web.
+func (s *Server) useFetcher(f *fetch.Fetcher, dataDir string) {
+	s.articles = article.New(f, dataDir, s.log, s.now)
+	s.feeds = feed.New(f, s.articles, s.log, s.now)
+}
+
+// RunJobs starts the background work (polling feeds, fetching imported
+// articles) until ctx ends; Wait waits for it. Run it on one replica only.
+func (s *Server) RunJobs(ctx context.Context) {
+	r := jobs.New(s.db, s.articles, s.feeds, s.log, s.now)
+	s.bg.Go(func() { r.Run(ctx) })
+}
+
 // now returns the current time.
 func (s *Server) now() time.Time {
 	if s.clock != nil {
@@ -121,9 +138,9 @@ func (s *Server) now() time.Time {
 	return time.Now()
 }
 
-// Wait blocks until the provider discovery LoadSettings starts is done.
-// Call it after the HTTP server has shut down and the context given to
-// LoadSettings has ended.
+// Wait blocks until the provider discovery LoadSettings starts and the
+// jobs RunJobs starts are done. Call it after the HTTP server has shut
+// down and the contexts given to them have ended.
 func (s *Server) Wait() { s.bg.Wait() }
 
 // LoadSettings reads server-wide settings saved by first-run setup. When
@@ -300,14 +317,19 @@ func (s *Server) routes(r *router) {
 	// App.
 	r.read("/{$}", s.user(http.RedirectHandler("/library", http.StatusFound).ServeHTTP))
 	s.articleRoutes(r)
+	s.feedRoutes(r)
 	r.read("/account", s.user(s.accountPage))
 
 	r.fallback(http.HandlerFunc(s.notFound))
 }
 
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request) {
+	s.renderAccount(w, r, http.StatusOK, ui.Form{})
+}
+
+func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, status int, f ui.Form) {
 	p := s.page(r, i18n.T(r.Context(), "account.title"), ui.NavAccount)
-	s.render(w, r, http.StatusOK, ui.Account(p))
+	s.render(w, r, status, ui.Account(p, f))
 }
 
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {

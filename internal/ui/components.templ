@@ -85,3 +85,33 @@ templ postButton(action, label, class string, hidden map[string]string) {
 		<button type="submit" class={ class }>{ label }</button>
 	</form>
 }
+
+// uploadForm posts one file as field "file", with a plain multipart form.
+templ uploadForm(action, id, accept, label, submit string, f Form) {
+	<form class="upload" method="post" action={ templ.SafeURL(action) } enctype="multipart/form-data">
+		<label class="field__label" for={ id }>{ label }</label>
+		<input
+			class="upload__input"
+			id={ id }
+			name="file"
+			type="file"
+			accept={ accept }
+			required
+			if f.Error("file") != "" {
+				aria-invalid="true"
+				aria-describedby={ id + "-error" }
+			}
+		/>
+		if f.Error("file") != "" {
+			<span class="field__error" id={ id + "-error" } role="alert">{ f.Error("file") }</span>
+		}
+		<button class="btn btn--quiet" type="submit">{ submit }</button>
+	</form>
+}
+
+// notice shows a form's success message.
+templ notice(f Form) {
+	if f.Notice != "" {
+		<p class="notice" role="status">{ f.Notice }</p>
+	}
+}

@@ -183,3 +183,15 @@ func TestMigrated(t *testing.T) {
 		t.Error("not Migrated after Migrate")
 	}
 }
+
+func TestMigrationsReversible(t *testing.T) {
+	storetest.Each(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		if err := db.MigrateDownTo(ctx, 0); err != nil {
+			t.Fatalf("down: %v", err)
+		}
+		if _, err := db.Migrate(ctx); err != nil {
+			t.Fatalf("up again: %v", err)
+		}
+	})
+}

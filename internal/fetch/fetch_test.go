@@ -187,3 +187,32 @@ func TestGetLimits(t *testing.T) {
 		t.Errorf("photo: %v", err)
 	}
 }
+
+func TestGetIfChanged(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("If-None-Match") == `"v1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Header().Set("ETag", `"v1"`)
+		w.Header().Set("Last-Modified", "Sat, 05 Dec 2026 10:00:00 GMT")
+		_, _ = w.Write([]byte("<rss></rss>"))
+	}))
+	defer s.Close()
+	f := fetcher(t, 0, s)
+
+	res, err := f.Get(t.Context(), s.URL, fetch.Feed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Validators.ETag != `"v1"` || res.Validators.LastModified == "" {
+		t.Errorf("validators = %+v", res.Validators)
+	}
+	if _, err := f.GetIfChanged(t.Context(), s.URL, fetch.Feed, res.Validators); !errors.Is(err, fetch.ErrNotModified) {
+		t.Errorf("unchanged = %v, want ErrNotModified", err)
+	}
+	if _, err := f.Get(t.Context(), s.URL, fetch.Page); !errors.Is(err, fetch.ErrContentType) {
+		t.Errorf("feed as page = %v, want ErrContentType", err)
+	}
+}

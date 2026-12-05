@@ -16,6 +16,8 @@ type Form struct {
 	Errors map[string]string
 	// Alert is a translated message about the form as a whole.
 	Alert string
+	// Notice is a translated message about something that worked.
+	Notice string
 }
 
 // Value returns the submitted value of a field.

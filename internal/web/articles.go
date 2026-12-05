@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,27 +25,32 @@ func (s *Server) articleRoutes(r *router) {
 	r.write(http.MethodPost, "/articles/{id}/archive", s.user(s.archiveArticle))
 	r.write(http.MethodPost, "/articles/{id}/star", s.user(s.starArticle))
 	r.write(http.MethodPost, "/articles/{id}/refetch", s.user(s.refetchArticle))
+	r.write(http.MethodPost, "/articles/{id}/save", s.user(s.saveEntry))
 	r.read(article.ImagePath+"{name}", s.user(s.articleImage))
 }
 
 func (s *Server) libraryPage(w http.ResponseWriter, r *http.Request) {
-	view := article.ParseView(r.URL.Query().Get("view"))
-	s.renderLibrary(w, r, http.StatusOK, view, r.URL.Query().Get("after"), ui.Form{})
+	q := r.URL.Query()
+	f := ui.Form{}
+	if n, err := strconv.Atoi(q.Get("imported")); err == nil {
+		f.Notice = i18n.T(r.Context(), "library.imported", n)
+	}
+	s.renderLibrary(w, r, http.StatusOK, article.ParseView(q.Get("view")), q.Get("tag"), q.Get("after"), f)
 }
 
-func (s *Server) renderLibrary(w http.ResponseWriter, r *http.Request, status int, view article.View, after string, f ui.Form) {
+func (s *Server) renderLibrary(w http.ResponseWriter, r *http.Request, status int, view article.View, tag, after string, f ui.Form) {
 	ctx := r.Context()
 	sc, err := s.db.Scope(ctx)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	articles, next, err := article.List(ctx, sc, view, after)
+	articles, next, err := article.List(ctx, sc, view, tag, after)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	v := ui.LibraryView{Form: f, View: string(view)}
+	v := ui.LibraryView{Form: f, View: string(view), Tag: tag}
 	for _, a := range articles {
 		v.Articles = append(v.Articles, ui.ArticleRow{
 			ID:       a.ID.String(),
@@ -54,13 +60,17 @@ func (s *Server) renderLibrary(w http.ResponseWriter, r *http.Request, status in
 			Saved:    s.dateLabel(ctx, savedAt(a)),
 			Starred:  a.StarredAt != nil,
 			Archived: a.ArchivedAt != nil,
-			Failed:   a.FetchStatus != article.Done,
+			Failed:   a.FetchStatus == article.Failed,
+			Pending:  a.FetchStatus == article.Pending,
 		})
 	}
 	if next != "" {
 		q := url.Values{"after": {next}}
 		if view != article.Unread {
 			q.Set("view", string(view))
+		}
+		if tag != "" {
+			q.Set("tag", tag)
 		}
 		v.Next = "/library?" + q.Encode()
 	}
@@ -78,7 +88,7 @@ func (s *Server) saveArticle(w http.ResponseWriter, r *http.Request) {
 	f := formOf(r, "url")
 	id, err := s.articles.Save(ctx, sc, f.Value("url"))
 	if f, ok := withErrors(ctx, f, err); ok {
-		s.renderLibrary(w, r, http.StatusUnprocessableEntity, article.Unread, "", f)
+		s.renderLibrary(w, r, http.StatusUnprocessableEntity, article.Unread, "", "", f)
 		return
 	}
 	if err != nil {
@@ -103,7 +113,13 @@ func (s *Server) readerPage(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	tags, err := article.Tags(ctx, sc, id)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	v := ui.ReaderView{
+		Tags:     tags,
 		ID:       a.ID.String(),
 		URL:      a.URL,
 		Title:    a.Title,
@@ -189,6 +205,30 @@ func (s *Server) refetchArticle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	seeOther(w, r, "/articles/"+id.String())
+}
+
+// saveEntry saves a feed entry to the library, then the browser goes back
+// to next.
+func (s *Server) saveEntry(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	sc, id, ok := s.articleRequest(w, r)
+	if !ok {
+		return
+	}
+	a, err := article.Get(ctx, sc, id)
+	if errors.Is(err, article.ErrNotFound) {
+		s.notFound(w, r)
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if _, err := s.articles.Save(ctx, sc, a.URL); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	seeOther(w, r, auth.SafeNext(r.PostFormValue("next")))
 }
 
 // articleRequest returns the user's scope and the article id in the path,

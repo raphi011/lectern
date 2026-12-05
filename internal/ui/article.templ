@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"net/url"
 	"strings"
 
 	"github.com/raphi011/lectern/internal/i18n"
@@ -31,11 +32,18 @@ templ Library(p Page, v LibraryView) {
 				<span class="field__error save__error" id="url-error" role="alert">{ v.Form.Error("url") }</span>
 			}
 		</form>
+		@notice(v.Form)
 		<nav class="filters" aria-label={ i18n.T(ctx, "library.filter") }>
-			@filterLink("/library", i18n.T(ctx, "library.view.unread"), v.View == "unread")
-			@filterLink("/library?view=starred", i18n.T(ctx, "library.view.starred"), v.View == "starred")
-			@filterLink("/library?view=archive", i18n.T(ctx, "library.view.archive"), v.View == "archive")
+			@filterLink(libraryURL("unread", v.Tag), i18n.T(ctx, "library.view.unread"), v.View == "unread")
+			@filterLink(libraryURL("starred", v.Tag), i18n.T(ctx, "library.view.starred"), v.View == "starred")
+			@filterLink(libraryURL("archive", v.Tag), i18n.T(ctx, "library.view.archive"), v.View == "archive")
 		</nav>
+		if v.Tag != "" {
+			<p class="tag-filter">
+				{ i18n.T(ctx, "library.tagged", v.Tag) }
+				<a href={ templ.SafeURL(libraryURL(v.View, "")) }>{ i18n.T(ctx, "library.allTags") }</a>
+			</p>
+		}
 		if len(v.Articles) == 0 {
 			<section class="empty">
 				switch v.View {
@@ -57,6 +65,8 @@ templ Library(p Page, v LibraryView) {
 								<span>{ a.Site }</span>
 								if a.Failed {
 									<span class="meta__problem">{ i18n.T(ctx, "library.failed") }</span>
+								} else if a.Pending {
+									<span>{ i18n.T(ctx, "library.pending") }</span>
 								} else {
 									<span>{ i18n.T(ctx, "article.minutes", a.Minutes) }</span>
 								}
@@ -64,8 +74,8 @@ templ Library(p Page, v LibraryView) {
 							</div>
 						</div>
 						<div class="article-row__actions">
-							@starButton(a.ID, a.Starred, libraryPath(v.View))
-							@archiveButton(a.ID, a.Archived, libraryPath(v.View))
+							@starButton(a.ID, a.Starred, libraryURL(v.View, v.Tag))
+							@archiveButton(a.ID, a.Archived, libraryURL(v.View, v.Tag))
 						</div>
 					</li>
 				}
@@ -77,13 +87,20 @@ templ Library(p Page, v LibraryView) {
 	}
 }
 
-// libraryPath is the address of a library view, to come back to after an
-// action.
-func libraryPath(view string) string {
-	if view == "unread" {
+// libraryURL is the address of a library view, limited to a tag unless it
+// is "".
+func libraryURL(view, tag string) string {
+	q := url.Values{}
+	if view != "unread" {
+		q.Set("view", view)
+	}
+	if tag != "" {
+		q.Set("tag", tag)
+	}
+	if len(q) == 0 {
 		return "/library"
 	}
-	return "/library?view=" + view
+	return "/library?" + q.Encode()
 }
 
 templ filterLink(href, label string, active bool) {
@@ -202,6 +219,13 @@ templ Reader(p Page, v ReaderView) {
 				<h1 class="reader__title">{ v.Title }</h1>
 				if v.Author != "" || v.Published != "" {
 					<p class="reader__byline">{ joinNonEmpty(" · ", v.Author, v.Published) }</p>
+				}
+				if len(v.Tags) > 0 {
+					<ul class="tags" aria-label={ i18n.T(ctx, "article.tags") }>
+						for _, t := range v.Tags {
+							<li><a class="tag" href={ templ.SafeURL(libraryURL("unread", t)) }>{ t }</a></li>
+						}
+					</ul>
 				}
 				if v.Problem != "" {
 					<div class="reader__problem">
