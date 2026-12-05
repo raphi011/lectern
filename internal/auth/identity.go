@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/raphi011/lectern/internal/form"
 	"github.com/raphi011/lectern/internal/store"
 )
 
@@ -70,7 +71,7 @@ func (s *Service) provision(ctx context.Context, q store.Querier, ext ExternalId
 	if name == "" {
 		name = base
 	}
-	errs := FieldErrors{}
+	errs := form.FieldErrors{}
 	checkEmail(errs, "email", ext.Email)
 	if len(errs) > 0 {
 		ext.Email = ""

@@ -1,0 +1,229 @@
+package ui
+
+import (
+	"strings"
+
+	"github.com/raphi011/lectern/internal/i18n"
+)
+
+// Library is the save form and one list of the user's articles.
+templ Library(p Page, v LibraryView) {
+	@Layout(p) {
+		<form class="save" method="post" action="/articles" novalidate>
+			<label class="visually-hidden" for="url">{ i18n.T(ctx, "library.save.label") }</label>
+			<input
+				class="input save__input"
+				id="url"
+				name="url"
+				type="url"
+				inputmode="url"
+				autocomplete="off"
+				placeholder={ i18n.T(ctx, "library.save.placeholder") }
+				value={ v.Form.Value("url") }
+				required
+				if v.Form.Error("url") != "" {
+					aria-invalid="true"
+					aria-describedby="url-error"
+				}
+			/>
+			<button class="btn" type="submit">{ i18n.T(ctx, "library.save.submit") }</button>
+			if v.Form.Error("url") != "" {
+				<span class="field__error save__error" id="url-error" role="alert">{ v.Form.Error("url") }</span>
+			}
+		</form>
+		<nav class="filters" aria-label={ i18n.T(ctx, "library.filter") }>
+			@filterLink("/library", i18n.T(ctx, "library.view.unread"), v.View == "unread")
+			@filterLink("/library?view=starred", i18n.T(ctx, "library.view.starred"), v.View == "starred")
+			@filterLink("/library?view=archive", i18n.T(ctx, "library.view.archive"), v.View == "archive")
+		</nav>
+		if len(v.Articles) == 0 {
+			<section class="empty">
+				switch v.View {
+					case "starred":
+						<p>{ i18n.T(ctx, "library.empty.starred") }</p>
+					case "archive":
+						<p>{ i18n.T(ctx, "library.empty.archive") }</p>
+					default:
+						<p>{ i18n.T(ctx, "library.empty") }</p>
+				}
+			</section>
+		} else {
+			<ul class="articles">
+				for _, a := range v.Articles {
+					<li class="article-row">
+						<div class="article-row__main">
+							<a class="article-row__title" href={ templ.SafeURL("/articles/" + a.ID) }>{ a.Title }</a>
+							<div class="meta">
+								<span>{ a.Site }</span>
+								if a.Failed {
+									<span class="meta__problem">{ i18n.T(ctx, "library.failed") }</span>
+								} else {
+									<span>{ i18n.T(ctx, "article.minutes", a.Minutes) }</span>
+								}
+								<span>{ a.Saved }</span>
+							</div>
+						</div>
+						<div class="article-row__actions">
+							@starButton(a.ID, a.Starred, libraryPath(v.View))
+							@archiveButton(a.ID, a.Archived, libraryPath(v.View))
+						</div>
+					</li>
+				}
+			</ul>
+			if v.Next != "" {
+				<p class="more"><a class="btn btn--quiet" href={ templ.SafeURL(v.Next) }>{ i18n.T(ctx, "library.older") }</a></p>
+			}
+		}
+	}
+}
+
+// libraryPath is the address of a library view, to come back to after an
+// action.
+func libraryPath(view string) string {
+	if view == "unread" {
+		return "/library"
+	}
+	return "/library?view=" + view
+}
+
+templ filterLink(href, label string, active bool) {
+	<a
+		class="filter"
+		href={ templ.SafeURL(href) }
+		if active {
+			aria-current="page"
+		}
+	>{ label }</a>
+}
+
+// toggle is a one-button form that sets an article flag to on and returns
+// to next.
+templ toggle(action string, on bool, next, label string) {
+	<form method="post" action={ templ.SafeURL(action) } class="inline-form">
+		<input type="hidden" name="on" value={ onValue(on) }/>
+		<input type="hidden" name="next" value={ next }/>
+		<button type="submit" class="icon-btn" aria-label={ label } title={ label }>
+			{ children... }
+		</button>
+	</form>
+}
+
+// joinNonEmpty joins the parts that are not empty.
+func joinNonEmpty(sep string, parts ...string) string {
+	var kept []string
+	for _, p := range parts {
+		if p != "" {
+			kept = append(kept, p)
+		}
+	}
+	return strings.Join(kept, sep)
+}
+
+func onValue(on bool) string {
+	if on {
+		return "1"
+	}
+	return "0"
+}
+
+templ starButton(id string, starred bool, next string) {
+	if starred {
+		@toggle("/articles/"+id+"/star", false, next, i18n.T(ctx, "article.unstar")) {
+			@starIcon(true)
+		}
+	} else {
+		@toggle("/articles/"+id+"/star", true, next, i18n.T(ctx, "article.star")) {
+			@starIcon(false)
+		}
+	}
+}
+
+templ archiveButton(id string, archived bool, next string) {
+	if archived {
+		@toggle("/articles/"+id+"/archive", false, next, i18n.T(ctx, "article.unarchive")) {
+			@archiveIcon()
+		}
+	} else {
+		@toggle("/articles/"+id+"/archive", true, next, i18n.T(ctx, "article.archive")) {
+			@archiveIcon()
+		}
+	}
+}
+
+templ starIcon(filled bool) {
+	<svg
+		aria-hidden="true"
+		width="20"
+		height="20"
+		viewBox="0 0 24 24"
+		if filled {
+			class="icon icon--starred"
+			fill="currentColor"
+		} else {
+			class="icon"
+			fill="none"
+		}
+		stroke="currentColor"
+		stroke-width="1.8"
+		stroke-linejoin="round"
+	><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8L3.5 9.7l5.9-.8z"></path></svg>
+}
+
+templ archiveIcon() {
+	<svg aria-hidden="true" class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v3H4zM6 10v9h12v-9M10 14h4"></path></svg>
+}
+
+// Reader shows one article in a reading column, without the app shell.
+templ Reader(p Page, v ReaderView) {
+	@document(p) {
+		<div class="reader">
+			<header class="reader__bar">
+				<a class="reader__back" href="/library">
+					<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg>
+					{ i18n.T(ctx, "nav.library") }
+				</a>
+				<div class="reader__actions">
+					@starButton(v.ID, v.Starred, "/articles/"+v.ID)
+					if v.Archived {
+						@archiveButton(v.ID, true, "/articles/"+v.ID)
+					} else {
+						@archiveButton(v.ID, false, "/library")
+					}
+				</div>
+			</header>
+			<main class="reader__main" id="main">
+				<div class="meta">
+					<a href={ templ.URL(v.URL) } rel="noreferrer">{ v.Site }</a>
+					if v.Problem == "" {
+						<span>{ i18n.T(ctx, "article.minutes", v.Minutes) }</span>
+					}
+					<span>{ v.Saved }</span>
+				</div>
+				<h1 class="reader__title">{ v.Title }</h1>
+				if v.Author != "" || v.Published != "" {
+					<p class="reader__byline">{ joinNonEmpty(" · ", v.Author, v.Published) }</p>
+				}
+				if v.Problem != "" {
+					<div class="reader__problem">
+						<p class="alert" role="alert">{ v.Problem }</p>
+						@postButton("/articles/"+v.ID+"/refetch", i18n.T(ctx, "article.refetch"), "btn", nil)
+					</div>
+				} else {
+					<div class="prose">
+						@markdown(v.Markdown)
+					</div>
+				}
+				<footer class="reader__foot">
+					if !v.Archived {
+						<form method="post" action={ templ.SafeURL("/articles/" + v.ID + "/archive") } class="inline-form">
+							<input type="hidden" name="on" value="1"/>
+							<input type="hidden" name="next" value="/library"/>
+							<button type="submit" class="btn">{ i18n.T(ctx, "article.archiveDone") }</button>
+						</form>
+					}
+					<a class="btn btn--quiet" href={ templ.URL(v.URL) } rel="noreferrer">{ i18n.T(ctx, "article.original") }</a>
+				</footer>
+			</main>
+		</div>
+	}
+}

@@ -14,8 +14,10 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/raphi011/lectern/internal/article"
 	"github.com/raphi011/lectern/internal/auth"
 	"github.com/raphi011/lectern/internal/config"
+	"github.com/raphi011/lectern/internal/fetch"
 	"github.com/raphi011/lectern/internal/i18n"
 	"github.com/raphi011/lectern/internal/sso"
 	"github.com/raphi011/lectern/internal/store"
@@ -47,6 +49,8 @@ type Server struct {
 	log  *slog.Logger
 	csrf *http.CrossOriginProtection
 	auth *auth.Service
+	// articles saves and fetches articles.
+	articles *article.Service
 
 	// sso signs users in with the OIDC provider; nil without one.
 	sso *sso.Client
@@ -95,6 +99,7 @@ func New(cfg config.Config, db *store.DB, log *slog.Logger) (*Server, error) {
 			OnDiscover: s.allowSSOOrigin})
 	}
 	s.auth = auth.New(db, auth.Config{Now: s.now, Log: log, SecureCookie: s.secureCookie})
+	s.articles = article.New(fetch.New(), cfg.DataDir, log, s.now)
 	if cfg.BaseURL != nil {
 		if err := s.setBaseURL(cfg.BaseURL); err != nil {
 			return nil, err
@@ -294,15 +299,10 @@ func (s *Server) routes(r *router) {
 
 	// App.
 	r.read("/{$}", s.user(http.RedirectHandler("/library", http.StatusFound).ServeHTTP))
-	r.read("/library", s.user(s.libraryPage))
+	s.articleRoutes(r)
 	r.read("/account", s.user(s.accountPage))
 
 	r.fallback(http.HandlerFunc(s.notFound))
-}
-
-func (s *Server) libraryPage(w http.ResponseWriter, r *http.Request) {
-	p := s.page(r, i18n.T(r.Context(), "library.title"), ui.NavLibrary)
-	s.render(w, r, http.StatusOK, ui.Library(p))
 }
 
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request) {

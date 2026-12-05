@@ -10,14 +10,11 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/raphi011/lectern/internal/i18n"
 	"github.com/raphi011/lectern/internal/store"
 )
 
@@ -34,7 +31,7 @@ const (
 )
 
 // Errors returned by Service methods. Validation problems are returned as
-// FieldErrors instead.
+// form.FieldErrors instead.
 var (
 	// ErrInvalidCredentials means the username or password is wrong, or the
 	// account has no password. The cases are not distinguished.
@@ -45,31 +42,6 @@ var (
 	// ErrSetupDone means first-run setup was attempted after a user exists.
 	ErrSetupDone = errors.New("auth: setup already completed")
 )
-
-// FieldErrors maps form field names to the message describing what is wrong
-// with them. It is returned by methods that validate input.
-type FieldErrors map[string]i18n.Key
-
-func (e FieldErrors) Error() string {
-	fields := make([]string, 0, len(e))
-	for f := range e {
-		fields = append(fields, f)
-	}
-	slices.Sort(fields)
-	return "auth: invalid " + strings.Join(fields, ", ")
-}
-
-// Fields returns the messages by field.
-func (e FieldErrors) Fields() map[string]i18n.Key { return e }
-
-// orNil returns e, or nil when it is empty, so callers can return it as an
-// error directly.
-func (e FieldErrors) orNil() error {
-	if len(e) == 0 {
-		return nil
-	}
-	return e
-}
 
 // Role is a user's role on this server.
 type Role string

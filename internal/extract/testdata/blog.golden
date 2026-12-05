@@ -1,0 +1,41 @@
+title: Keeping a garden log | Field Notes
+site: Field Notes
+author: Mara Lind
+excerpt: Why a plain notebook beats an app for tracking what grows.
+published: 2026-03-14 09:30:00 +0000 UTC
+words: 260
+images: ["https://example.com/img/beds.jpg" "https://cdn.example.net/peas.png"]
+---
+By Mara Lind
+
+Every spring I promise myself I will remember which tomatoes did well, and every spring I have forgotten by June. A garden log fixes that, and it does not need to be clever. A notebook, a pencil and five minutes after watering are enough to build a record that is more useful than any memory.
+
+The trick is to write down the same few things every time. Date, weather, what was planted or harvested, and one sentence about anything that surprised you. Over a season those sentences add up to a [surprisingly detailed history](https://example.com/p/3) of the plot, and you can read it back in an evening.
+
+![Three raised beds in early May](/img/0.jpg)
+
+The beds in early May, before the beans went in.
+
+## What to record
+
+Keep the list short enough that you actually do it. Mine has four columns, and I have resisted adding more for three years now, because every extra column is one more reason to skip an entry on a busy evening.
+
+| Column  | Example               |
+|---------|-----------------------|
+| Date    | 14 March              |
+| Weather | Cold, light frost     |
+| Work    | Sowed peas in bed two |
+| Note    | Slugs already active  |
+
+Lazy-loaded pictures work too, as long as the real address is somewhere on the element.
+
+![Pea seedlings](/img/1.jpg)
+
+If you prefer typing, a plain text file with one line per day does the same job:
+
+```
+2026-03-14  frost   sowed peas, bed 2   slugs already out
+2026-03-15  sun     nothing             ground too hard
+```
+
+The format does not matter. What matters is that you can find last year's entry for the same week and see what you did then. ~~Apps~~ Notebooks never need a password reset.

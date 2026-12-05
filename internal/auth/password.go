@@ -10,6 +10,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
+
+	"github.com/raphi011/lectern/internal/form"
 )
 
 // Password length limits. The maximum bounds hashing work per request.
@@ -91,7 +93,7 @@ var dummyHash = func() string {
 }()
 
 // checkNewPassword validates a password being set.
-func checkNewPassword(errs FieldErrors, field, password string) {
+func checkNewPassword(errs form.FieldErrors, field, password string) {
 	switch n := utf8.RuneCountInString(password); {
 	case n < MinPasswordLen:
 		errs[field] = "form.error.passwordShort"

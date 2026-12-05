@@ -1,0 +1,99 @@
+package article
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/raphi011/lectern/internal/store"
+)
+
+// PageSize is how many articles List returns at most.
+const PageSize = 50
+
+// View is a list of the library.
+type View string
+
+// Views.
+const (
+	Unread   View = "unread"
+	Starred  View = "starred"
+	Archived View = "archive"
+)
+
+// ParseView returns the view named s, Unread for anything else.
+func ParseView(s string) View {
+	switch v := View(s); v {
+	case Starred, Archived:
+		return v
+	}
+	return Unread
+}
+
+// view is the filter and sort column of a View. Sort columns are NOT NULL
+// under their filter, so keyset paging on (column, id) is total.
+func (v View) query() (filter, column string) {
+	switch v {
+	case Starred:
+		return "saved_at IS NOT NULL AND starred_at IS NOT NULL", "starred_at"
+	case Archived:
+		return "saved_at IS NOT NULL AND archived_at IS NOT NULL", "archived_at"
+	}
+	return "saved_at IS NOT NULL AND archived_at IS NULL", "saved_at"
+}
+
+// listColumns are the columns a list shows: all but the article text.
+const listColumns = `id, url, title, site, author, published_at, excerpt, '' AS markdown, word_count, fetch_status,
+	fetch_error, saved_at, archived_at, starred_at, created_at, updated_at`
+
+// List returns a page of the user's articles in v, newest first. after is
+// the cursor of the previous page, "" for the first. next is the cursor of
+// the following page, "" on the last one.
+func List(ctx context.Context, sc store.Scoped, v View, after string) (articles []Article, next string, err error) {
+	filter, column := v.query()
+	q := `SELECT ` + listColumns + ` FROM articles WHERE user_id = ? AND ` + filter
+	args := []any{sc.UserID()}
+	if at, id, ok := parseCursor(after); ok {
+		q += ` AND (` + column + ` < ? OR (` + column + ` = ? AND id < ?))`
+		args = append(args, at, at, id)
+	}
+	q += ` ORDER BY ` + column + ` DESC, id DESC LIMIT ?`
+	args = append(args, PageSize+1)
+	if err := sc.Read().Select(ctx, &articles, q, args...); err != nil {
+		return nil, "", fmt.Errorf("article: list: %w", err)
+	}
+	if len(articles) > PageSize {
+		articles = articles[:PageSize]
+		last := articles[PageSize-1]
+		next = cursor(v, last)
+	}
+	return articles, next, nil
+}
+
+// cursor encodes the position after a, in v's sort order.
+func cursor(v View, a Article) string {
+	at := a.SavedAt
+	switch v {
+	case Starred:
+		at = a.StarredAt
+	case Archived:
+		at = a.ArchivedAt
+	}
+	t, _ := at.Value()
+	return fmt.Sprint(t) + "_" + a.ID.String()
+}
+
+func parseCursor(s string) (store.Time, uuid.UUID, bool) {
+	ts, rawID, ok := strings.Cut(s, "_")
+	if !ok {
+		return store.Time{}, uuid.Nil, false
+	}
+	var t store.Time
+	id, err := uuid.Parse(rawID)
+	if err != nil || t.Scan(ts) != nil {
+		return store.Time{}, uuid.Nil, false
+	}
+	return t, id, true
+}

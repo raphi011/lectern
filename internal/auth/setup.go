@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/raphi011/lectern/internal/config"
+	"github.com/raphi011/lectern/internal/form"
 	"github.com/raphi011/lectern/internal/store"
 )
 
@@ -62,7 +63,7 @@ type SetupResult struct {
 // ErrSetupDone, also when two setups race.
 func (s *Service) Setup(ctx context.Context, in SetupInput) (SetupResult, error) {
 	in.Name, in.Username, in.Email = clean(in.Name), clean(in.Username), clean(in.Email)
-	errs := FieldErrors{}
+	errs := form.FieldErrors{}
 	base, err := config.ParseBaseURL(in.BaseURL)
 	switch {
 	case errors.Is(err, config.ErrBaseURLPath):
@@ -74,7 +75,7 @@ func (s *Service) Setup(ctx context.Context, in SetupInput) (SetupResult, error)
 	checkUsername(errs, "username", in.Username)
 	checkEmail(errs, "email", in.Email)
 	checkNewPassword(errs, "password", in.Password)
-	if err := errs.orNil(); err != nil {
+	if err := errs.OrNil(); err != nil {
 		return SetupResult{}, err
 	}
 
@@ -119,7 +120,7 @@ func (s *Service) Setup(ctx context.Context, in SetupInput) (SetupResult, error)
 			return err
 		}
 		if !ok {
-			return FieldErrors{"username": "form.error.usernameTaken"}
+			return form.FieldErrors{"username": "form.error.usernameTaken"}
 		}
 		if err := putSetting(ctx, q, settingBaseURL, base.String(), now); err != nil {
 			return err

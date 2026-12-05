@@ -7,6 +7,7 @@ import (
 	"net/netip"
 
 	"github.com/raphi011/lectern/internal/auth"
+	"github.com/raphi011/lectern/internal/form"
 	"github.com/raphi011/lectern/internal/i18n"
 	"github.com/raphi011/lectern/internal/ui"
 )
@@ -20,24 +21,17 @@ func formOf(r *http.Request, names ...string) ui.Form {
 	return f
 }
 
-// fieldErrors is implemented by the validation errors of domain packages
-// (auth.FieldErrors).
-type fieldErrors interface {
-	error
-	Fields() map[string]i18n.Key
-}
-
 // withErrors translates validation errors into f. It reports false when err
 // is not a validation error.
 func withErrors(ctx context.Context, f ui.Form, err error) (ui.Form, bool) {
-	var fe fieldErrors
+	var fe form.FieldErrors
 	if !errors.As(err, &fe) {
 		return f, false
 	}
 	if f.Errors == nil {
 		f.Errors = map[string]string{}
 	}
-	for field, key := range fe.Fields() {
+	for field, key := range fe {
 		f.Errors[field] = i18n.T(ctx, key)
 	}
 	return f, true

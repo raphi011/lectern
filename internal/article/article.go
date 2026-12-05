@@ -1,0 +1,216 @@
+// Package article saves links as articles and reads them back: SQL,
+// validation, the fetch-and-extract pipeline and the files an article keeps
+// under the data directory.
+package article
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/raphi011/lectern/internal/fetch"
+	"github.com/raphi011/lectern/internal/form"
+	"github.com/raphi011/lectern/internal/store"
+)
+
+// maxURLLen bounds a saved link, in bytes.
+const maxURLLen = 2048
+
+// ErrNotFound means the user has no article with that id.
+var ErrNotFound = errors.New("article: not found")
+
+// Status is how far fetching an article got.
+type Status string
+
+// Statuses.
+const (
+	Pending Status = "pending"
+	Done    Status = "done"
+	Failed  Status = "failed"
+)
+
+// FetchError says why fetching failed, as stored in fetch_error.
+type FetchError string
+
+// Fetch errors.
+const (
+	ErrUnreachable FetchError = "unreachable" // network error or timeout
+	ErrBlocked     FetchError = "blocked"     // not a public address
+	ErrHTTPStatus  FetchError = "status"      // a status other than 200
+	ErrNotPage     FetchError = "type"        // not an HTML page
+	ErrTooLarge    FetchError = "size"        // over fetch.MaxPageBytes
+	ErrNoArticle   FetchError = "content"     // nothing readable on the page
+)
+
+// Article is one saved link.
+type Article struct {
+	ID          uuid.UUID   `db:"id"`
+	URL         string      `db:"url"`
+	Title       string      `db:"title"`
+	Site        string      `db:"site"`
+	Author      string      `db:"author"`
+	PublishedAt *store.Time `db:"published_at"`
+	Excerpt     string      `db:"excerpt"`
+	Markdown    string      `db:"markdown"`
+	WordCount   int         `db:"word_count"`
+	FetchStatus Status      `db:"fetch_status"`
+	FetchError  FetchError  `db:"fetch_error"`
+	SavedAt     *store.Time `db:"saved_at"`
+	ArchivedAt  *store.Time `db:"archived_at"`
+	StarredAt   *store.Time `db:"starred_at"`
+	CreatedAt   store.Time  `db:"created_at"`
+	UpdatedAt   store.Time  `db:"updated_at"`
+}
+
+// Minutes is the reading time at 230 words a minute, at least one.
+func (a Article) Minutes() int {
+	return max(1, int(math.Round(float64(a.WordCount)/230)))
+}
+
+// Service saves and fetches articles.
+type Service struct {
+	fetcher *fetch.Fetcher
+	files   files
+	log     *slog.Logger
+	now     func() time.Time
+}
+
+// New returns a Service storing article files under dataDir.
+func New(fetcher *fetch.Fetcher, dataDir string, log *slog.Logger, now func() time.Time) *Service {
+	return &Service{fetcher: fetcher, files: files{dir: dataDir}, log: log, now: now}
+}
+
+// Save adds rawURL to the user's library and fetches it, returning the
+// article's id. A link already in the library is moved back to unread, and
+// fetched again if fetching it failed before. A failed fetch is recorded on
+// the article, not returned; the error is for invalid input
+// (form.FieldErrors, field "url") and storage failures.
+func (s *Service) Save(ctx context.Context, sc store.Scoped, rawURL string) (uuid.UUID, error) {
+	u, err := fetch.ParseURL(rawURL)
+	if err != nil || len(u.String()) > maxURLLen {
+		return uuid.Nil, form.FieldErrors{"url": "article.error.url"}
+	}
+	now := store.T(s.now())
+	id := store.NewID()
+	var status Status
+	err = sc.Tx(ctx, func(ctx context.Context, q store.Querier) error {
+		// A concurrent save of the same link inserts nothing here and
+		// finds the other's row below.
+		if _, err := q.Exec(ctx, `INSERT INTO articles (id, user_id, url, url_key, title, site, author, excerpt, markdown,
+				word_count, fetch_status, fetch_error, saved_at, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, '', '', '', 0, 'pending', '', ?, ?, ?)
+			ON CONFLICT (user_id, url_key) DO NOTHING`,
+			id, sc.UserID(), u.String(), urlKey(u), u.String(), strings.TrimPrefix(u.Hostname(), "www."), now, now, now); err != nil {
+			return err
+		}
+		if err := q.QueryRow(ctx, `SELECT id, fetch_status FROM articles WHERE user_id = ? AND url_key = ?`,
+			sc.UserID(), urlKey(u)).Scan(&id, &status); err != nil {
+			return err
+		}
+		_, err := q.Exec(ctx, `UPDATE articles SET saved_at = ?, archived_at = NULL, updated_at = ?
+			WHERE user_id = ? AND id = ?`, now, now, sc.UserID(), id)
+		return err
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("article: save: %w", err)
+	}
+	if status != Done {
+		if err := s.fetch(ctx, sc, id, u.String()); err != nil {
+			return uuid.Nil, err
+		}
+	}
+	return id, nil
+}
+
+// Refetch fetches an article again, as after a failed fetch.
+func (s *Service) Refetch(ctx context.Context, sc store.Scoped, id uuid.UUID) error {
+	a, err := Get(ctx, sc, id)
+	if err != nil {
+		return err
+	}
+	return s.fetch(ctx, sc, id, a.URL)
+}
+
+// Get returns one of the user's articles.
+func Get(ctx context.Context, sc store.Scoped, id uuid.UUID) (Article, error) {
+	var a Article
+	err := sc.Read().Get(ctx, &a, `SELECT `+columns+` FROM articles WHERE user_id = ? AND id = ?`, sc.UserID(), id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Article{}, ErrNotFound
+	}
+	if err != nil {
+		return Article{}, fmt.Errorf("article: get: %w", err)
+	}
+	return a, nil
+}
+
+const columns = `id, url, title, site, author, published_at, excerpt, markdown, word_count, fetch_status, fetch_error,
+	saved_at, archived_at, starred_at, created_at, updated_at`
+
+// SetArchived archives or unarchives an article.
+func SetArchived(ctx context.Context, sc store.Scoped, id uuid.UUID, on bool, now time.Time) error {
+	return setFlag(ctx, sc, id, "archived_at", on, now)
+}
+
+// SetStarred stars or unstars an article.
+func SetStarred(ctx context.Context, sc store.Scoped, id uuid.UUID, on bool, now time.Time) error {
+	return setFlag(ctx, sc, id, "starred_at", on, now)
+}
+
+// setFlag sets a timestamp column to now, or clears it. column is one of
+// the two constants above, never input.
+func setFlag(ctx context.Context, sc store.Scoped, id uuid.UUID, column string, on bool, now time.Time) error {
+	var at *store.Time
+	if on {
+		t := store.T(now)
+		at = &t
+	}
+	return sc.Tx(ctx, func(ctx context.Context, q store.Querier) error {
+		res, err := q.Exec(ctx, `UPDATE articles SET `+column+` = ?, updated_at = ? WHERE user_id = ? AND id = ?`,
+			at, store.T(now), sc.UserID(), id)
+		if err != nil {
+			return fmt.Errorf("article: set %s: %w", column, err)
+		}
+		if n, err := res.RowsAffected(); err == nil && n == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
+}
+
+// urlKey normalises a link for spotting duplicates: scheme and host in
+// lower case, no default port, fragment or tracking parameters, and "/"
+// for an empty path.
+func urlKey(u *url.URL) string {
+	k := *u
+	k.Scheme = strings.ToLower(k.Scheme)
+	host := strings.ToLower(k.Hostname())
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]" // IPv6 literal
+	}
+	defaultPort := map[string]string{"http": "80", "https": "443"}[k.Scheme]
+	if p := k.Port(); p != "" && p != defaultPort {
+		host += ":" + p
+	}
+	k.Host = host
+	k.Fragment, k.RawFragment = "", ""
+	if k.Path == "" {
+		k.Path = "/"
+	}
+	q := k.Query()
+	for name := range q {
+		if strings.HasPrefix(name, "utm_") || name == "fbclid" || name == "gclid" {
+			q.Del(name)
+		}
+	}
+	k.RawQuery = q.Encode()
+	return k.String()
+}

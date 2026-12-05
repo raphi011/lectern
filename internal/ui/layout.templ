@@ -120,15 +120,6 @@ templ ErrorPage(p Page, body string) {
 	}
 }
 
-// Library is the list of saved articles. It is empty until saving exists.
-templ Library(p Page) {
-	@Layout(p) {
-		<section class="empty">
-			<p>{ i18n.T(ctx, "library.empty") }</p>
-		</section>
-	}
-}
-
 // Account shows who is signed in and the way out. p.User must be set.
 templ Account(p Page) {
 	@Layout(p) {

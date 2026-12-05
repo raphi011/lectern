@@ -12,6 +12,8 @@ import (
 
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/raphi011/lectern/internal/form"
 )
 
 // newToken returns a random 256-bit token, URL-safe, and the SHA-256 hex
@@ -56,7 +58,7 @@ func PlausibleCredentials(username, password string) bool {
 	return len(username) <= maxSignInUsername && len(password) <= MaxPasswordLen
 }
 
-func checkUsername(errs FieldErrors, field, username string) {
+func checkUsername(errs form.FieldErrors, field, username string) {
 	n := utf8.RuneCountInString(username)
 	switch {
 	case username == "":
@@ -74,7 +76,7 @@ func checkUsername(errs FieldErrors, field, username string) {
 	}
 }
 
-func checkName(errs FieldErrors, field, name string) {
+func checkName(errs form.FieldErrors, field, name string) {
 	switch {
 	case name == "":
 		errs[field] = "form.error.required"
@@ -84,7 +86,7 @@ func checkName(errs FieldErrors, field, name string) {
 }
 
 // checkEmail validates an optional email address.
-func checkEmail(errs FieldErrors, field, email string) {
+func checkEmail(errs form.FieldErrors, field, email string) {
 	if email == "" {
 		return
 	}

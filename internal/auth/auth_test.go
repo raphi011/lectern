@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/raphi011/lectern/internal/auth"
+	"github.com/raphi011/lectern/internal/form"
 	"github.com/raphi011/lectern/internal/store"
 	"github.com/raphi011/lectern/internal/store/storetest"
 )
@@ -46,9 +47,9 @@ func TestSetupRunsOnce(t *testing.T) {
 		}
 
 		_, err := svc.Setup(ctx, auth.SetupInput{BaseURL: "read.example.com", Username: "a", Password: "short"})
-		var fe auth.FieldErrors
+		var fe form.FieldErrors
 		if !errors.As(err, &fe) {
-			t.Fatalf("invalid setup: err = %v, want FieldErrors", err)
+			t.Fatalf("invalid setup: err = %v, want form.FieldErrors", err)
 		}
 		for _, f := range []string{"base_url", "name", "username", "password"} {
 			if fe[f] == "" {
