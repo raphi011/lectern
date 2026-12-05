@@ -68,10 +68,48 @@ func markdown(src string) templ.Component {
 	})
 }
 
-// FeedsView is the feeds page: the add form, imports and the feed list.
+// FeedsView is the feeds page: the feed list beside the entries of every
+// feed, or of one feed with its settings.
 type FeedsView struct {
 	Form  Form
 	Feeds []FeedRow
+	// Open is how many entries of all feeds wait for the user.
+	Open int
+	// All shows saved and archived entries too, not only open ones.
+	All bool
+	// Before is when the page was made, for archiving what it shows.
+	Before string
+	// Feed is the feed shown, or nil for all of them.
+	Feed    *FeedDetail
+	Entries []EntryRow
+}
+
+// URL is the address of the page shown, with all set as given.
+func (v FeedsView) URL(all bool) string {
+	u := "/feeds"
+	if v.Feed != nil {
+		u += "/" + v.Feed.ID
+	}
+	if all {
+		u += "?all=1"
+	}
+	return u
+}
+
+// ArchiveAction is where the archive-all form posts.
+func (v FeedsView) ArchiveAction() string {
+	if v.Feed != nil {
+		return "/feeds/" + v.Feed.ID + "/archive"
+	}
+	return "/feeds/archive"
+}
+
+// Left is how many entries of the list shown are open.
+func (v FeedsView) Left() int {
+	if v.Feed != nil {
+		return v.Feed.Open
+	}
+	return v.Open
 }
 
 // FeedRow is one feed in the list.
@@ -82,17 +120,14 @@ type FeedRow struct {
 	Note string
 	// Problem means Note says checking it fails.
 	Problem bool
-	// Unsaved is how many of its entries are not in the library.
-	Unsaved int
+	// Open is how many of its entries wait for the user.
+	Open int
 	// Active marks the feed shown beside the list.
 	Active bool
 }
 
-// FeedView is one feed: its entries and settings.
-type FeedView struct {
-	// Feeds is the list shown beside it on wide screens.
-	Feeds   []FeedRow
-	Form    Form
+// FeedDetail is the one feed a feeds page shows: its status and settings.
+type FeedDetail struct {
 	ID      string
 	Title   string
 	URL     string
@@ -103,8 +138,13 @@ type FeedView struct {
 	Problem bool
 	SaveAll bool
 	// Site means it is a site read with a rule, not a feed.
-	Site    bool
-	Entries []EntryRow
+	Site bool
+	Open int
+}
+
+// AddFeedView is the page for following a feed or site.
+type AddFeedView struct {
+	Form Form
 }
 
 // SiteView is the preview of a site without a feed: what detection found,
@@ -137,4 +177,10 @@ type EntryRow struct {
 	// When is the already-formatted date it was published or found.
 	When  string
 	Saved bool
+	// Archived means it was archived without saving it.
+	Archived bool
+	// Feed is the title of its feed, shown in lists of several feeds.
+	Feed string
+	// Back is where its buttons return to.
+	Back string
 }

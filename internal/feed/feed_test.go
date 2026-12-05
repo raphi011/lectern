@@ -151,7 +151,7 @@ func TestFollowAndRefresh(t *testing.T) {
 			t.Errorf("adding it again = %v, %v; want the same feed", again, err)
 		}
 		titles := func() []string {
-			entries, err := article.FeedEntries(ctx, sc, id)
+			entries, err := article.FeedEntries(ctx, sc, id, true)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -165,7 +165,7 @@ templ starButton(id string, starred bool, next string) {
 templ archiveButton(id string, archived bool, next string) {
 	if archived {
 		@toggle("/articles/"+id+"/archive", false, next, i18n.T(ctx, "article.unarchive")) {
-			@archiveIcon()
+			@unarchiveIcon()
 		}
 	} else {
 		@toggle("/articles/"+id+"/archive", true, next, i18n.T(ctx, "article.archive")) {
@@ -193,6 +193,10 @@ templ starIcon(filled bool) {
 	><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.9 6.8 19.6l1-5.8L3.5 9.7l5.9-.8z"></path></svg>
 }
 
+templ unarchiveIcon() {
+	<svg aria-hidden="true" class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"></path></svg>
+}
+
 templ archiveIcon() {
 	<svg aria-hidden="true" class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v3H4zM6 10v9h12v-9M10 14h4"></path></svg>
 }
@@ -214,6 +218,7 @@ templ Reader(p Page, v ReaderView) {
 						@archiveButton(v.ID, false, "/library")
 					}
 				</div>
+				<div class="reader__progress" aria-hidden="true"></div>
 			</header>
 			<main class="reader__main" id="main">
 				<div class="meta">
@@ -259,5 +264,17 @@ templ Reader(p Page, v ReaderView) {
 				</footer>
 			</main>
 		</div>
+		if v.Problem == "" {
+			<dialog class="lightbox" id="lightbox" aria-label={ i18n.T(ctx, "article.image") } data-open-label={ i18n.T(ctx, "article.image.open") }>
+				<form method="dialog" class="lightbox__bar">
+					<button class="icon-btn lightbox__close" type="submit" aria-label={ i18n.T(ctx, "article.image.close") } title={ i18n.T(ctx, "article.image.close") }>
+						<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+					</button>
+					<a class="lightbox__link" rel="noreferrer" hidden>{ i18n.T(ctx, "article.image.link") }</a>
+				</form>
+				<img class="lightbox__img" alt=""/>
+			</dialog>
+			<script type="module" src={ Asset("js/reader.js") }></script>
+		}
 	}
 }

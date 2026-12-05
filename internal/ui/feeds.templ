@@ -6,57 +6,87 @@ import (
 	"github.com/raphi011/lectern/internal/i18n"
 )
 
-// Feeds is the add form, OPML import and export, and the list of feeds.
+// Feeds is the feed list beside the entries of every feed, or of one feed
+// with its status and settings. Below 1100px the list is a row of chips
+// above the entries.
 templ Feeds(p Page, v FeedsView) {
 	@Layout(p) {
-		<form class="save" method="post" action="/feeds" novalidate>
-			<label class="visually-hidden" for="url">{ i18n.T(ctx, "feeds.add.label") }</label>
-			<input
-				class="input save__input"
-				id="url"
-				name="url"
-				type="url"
-				inputmode="url"
-				autocomplete="off"
-				placeholder={ i18n.T(ctx, "feeds.add.placeholder") }
-				value={ v.Form.Value("url") }
-				required
-				if v.Form.Error("url") != "" {
-					aria-invalid="true"
-					aria-describedby="url-error"
-				}
-			/>
-			<button class="btn" type="submit">{ i18n.T(ctx, "feeds.add.submit") }</button>
-			if v.Form.Error("url") != "" {
-				<span class="field__error save__error" id="url-error" role="alert">{ v.Form.Error("url") }</span>
-			}
-		</form>
-		<p class="save__more"><a href="/feeds/site">{ i18n.T(ctx, "feeds.addSite") }</a></p>
 		@notice(v.Form)
 		if len(v.Feeds) == 0 {
 			<section class="empty">
 				<p>{ i18n.T(ctx, "feeds.empty") }</p>
+				<p><a class="btn" href="/feeds/new">{ i18n.T(ctx, "feeds.add.title") }</a></p>
 			</section>
 		} else {
-			@feedList(v.Feeds)
+			<div class="feed-layout">
+				<aside class="feed-layout__aside" aria-labelledby="feeds-list-title">
+					<div class="feed-aside__head">
+						<h2 class="feed-aside__title" id="feeds-list-title">{ i18n.T(ctx, "feeds.list") }</h2>
+						<a class="icon-btn" href="/feeds/new" aria-label={ i18n.T(ctx, "feeds.add.title") } title={ i18n.T(ctx, "feeds.add.title") }>
+							<svg aria-hidden="true" class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+						</a>
+					</div>
+					@feedList(v)
+				</aside>
+				<div class="feed-layout__main">
+					if v.Feed != nil {
+						@feedDetail(*v.Feed, v.Form)
+					}
+					<div class="feed-toolbar">
+						<p class="feed-toolbar__left">{ i18n.T(ctx, "feeds.left", v.Left()) }</p>
+						<div class="feed-toolbar__actions">
+							if v.All {
+								<a class="filter" href={ templ.SafeURL(v.URL(false)) }>{ i18n.T(ctx, "feeds.hideDone") }</a>
+							} else {
+								<a class="filter" href={ templ.SafeURL(v.URL(true)) }>{ i18n.T(ctx, "feeds.showDone") }</a>
+							}
+							if v.Left() > 0 {
+								@postButton(v.ArchiveAction(), i18n.T(ctx, "feeds.archiveAll", v.Left()), "btn btn--quiet btn--small", map[string]string{"before": v.Before, "next": v.URL(v.All)})
+							}
+						</div>
+					</div>
+					if len(v.Entries) == 0 {
+						<section class="empty">
+							if v.All {
+								<p>{ i18n.T(ctx, "feeds.noEntries") }</p>
+							} else {
+								<p>{ i18n.T(ctx, "feeds.upToDate") }</p>
+							}
+						</section>
+					} else {
+						<ul class="articles">
+							for _, e := range v.Entries {
+								@entryRow(e)
+							}
+						</ul>
+					}
+				</div>
+			</div>
 		}
-		<section class="section" aria-labelledby="opml-title">
-			<h2 class="section__title" id="opml-title">{ i18n.T(ctx, "feeds.opml.title") }</h2>
-			@uploadForm("/feeds/import", "opml-file", ".opml,.xml,text/x-opml,text/xml,application/xml", i18n.T(ctx, "feeds.opml.file"), i18n.T(ctx, "import.submit"), v.Form)
-			if len(v.Feeds) > 0 {
-				<p><a href="/feeds/export.opml" download>{ i18n.T(ctx, "feeds.opml.export") }</a></p>
-			}
-		</section>
 	}
 }
 
-templ feedList(feeds []FeedRow) {
+templ feedList(v FeedsView) {
 	<ul class="feed-list">
-		for _, f := range feeds {
+		<li>
+			<a
+				class="feed-row"
+				href={ templ.SafeURL(allFeedsURL(v.All)) }
+				if v.Feed == nil {
+					aria-current="page"
+				}
+			>
+				<span class="feed-row__main"><span class="feed-row__title">{ i18n.T(ctx, "feeds.all") }</span></span>
+				if v.Open > 0 {
+					<span class="feed-row__count" aria-label={ i18n.T(ctx, "feeds.open", v.Open) }>{ strconv.Itoa(v.Open) }</span>
+				}
+			</a>
+		</li>
+		for _, f := range v.Feeds {
 			<li>
 				<a
 					class="feed-row"
-					href={ templ.SafeURL("/feeds/" + f.ID) }
+					href={ templ.SafeURL(feedURL(f.ID, v.All)) }
 					if f.Active {
 						aria-current="page"
 					}
@@ -73,8 +103,8 @@ templ feedList(feeds []FeedRow) {
 							>{ f.Note }</span>
 						}
 					</span>
-					if f.Unsaved > 0 {
-						<span class="feed-row__count" aria-label={ i18n.T(ctx, "feeds.unsaved", f.Unsaved) }>{ strconv.Itoa(f.Unsaved) }</span>
+					if f.Open > 0 {
+						<span class="feed-row__count" aria-label={ i18n.T(ctx, "feeds.open", f.Open) }>{ strconv.Itoa(f.Open) }</span>
 					}
 				</a>
 			</li>
@@ -82,77 +112,130 @@ templ feedList(feeds []FeedRow) {
 	</ul>
 }
 
-// Feed is one feed's entries and settings, beside the feed list on wide
-// screens.
-templ Feed(p Page, v FeedView) {
-	@Layout(p) {
-		<div class="feed-layout">
-			<aside class="feed-layout__aside" aria-label={ i18n.T(ctx, "feeds.title") }>
-				@feedList(v.Feeds)
-			</aside>
-			<div class="feed-layout__main">
-				<p class="feed-head__back"><a href="/feeds">{ i18n.T(ctx, "feeds.back") }</a></p>
-				<p
-					if v.Problem {
-						class="feed-head__status meta__problem"
-					} else {
-						class="feed-head__status"
+func allFeedsURL(all bool) string {
+	if all {
+		return "/feeds?all=1"
+	}
+	return "/feeds"
+}
+
+func feedURL(id string, all bool) string {
+	if all {
+		return "/feeds/" + id + "?all=1"
+	}
+	return "/feeds/" + id
+}
+
+// feedDetail is how checking a feed goes and, folded away, its settings.
+// Unfollow uses formaction: a form can't nest in the settings form.
+templ feedDetail(f FeedDetail, form Form) {
+	<p
+		if f.Problem {
+			class="feed-head__status meta__problem"
+		} else {
+			class="feed-head__status"
+		}
+	>
+		{ f.Status }
+		if f.SiteURL != "" {
+			· <a href={ templ.URL(f.SiteURL) } rel="noreferrer">{ i18n.T(ctx, "feeds.site") }</a>
+		}
+	</p>
+	<details
+		class="feed-options"
+		if len(form.Errors) > 0 {
+			open
+		}
+	>
+		<summary class="feed-options__summary">{ i18n.T(ctx, "feeds.options") }</summary>
+		<form class="feed-settings" method="post" action={ templ.SafeURL("/feeds/" + f.ID) }>
+			<label class="check">
+				<input
+					type="checkbox"
+					name="save_all"
+					value="1"
+					if f.SaveAll {
+						checked
 					}
-				>
-					{ v.Status }
-					if v.SiteURL != "" {
-						· <a href={ templ.URL(v.SiteURL) } rel="noreferrer">{ i18n.T(ctx, "feeds.site") }</a>
-					}
-				</p>
-				<form class="feed-settings" method="post" action={ templ.SafeURL("/feeds/" + v.ID) }>
-					<label class="check">
-						<input
-							type="checkbox"
-							name="save_all"
-							value="1"
-							if v.SaveAll {
-								checked
-							}
-						/>
-						{ i18n.T(ctx, "feeds.saveAll") }
-					</label>
-					@textField(Field{ID: "tags", Name: "tags", Label: i18n.T(ctx, "feeds.tags"), LabelNote: i18n.T(ctx, "form.optional"), Hint: i18n.T(ctx, "feeds.tagsHint")}, v.Form)
-					<div class="feed-settings__actions">
-						<button class="btn btn--quiet" type="submit">{ i18n.T(ctx, "feeds.saveSettings") }</button>
-					</div>
-				</form>
-				if len(v.Entries) == 0 {
-					<section class="empty">
-						<p>{ i18n.T(ctx, "feeds.noEntries") }</p>
-					</section>
-				} else {
-					<ul class="articles">
-						for _, e := range v.Entries {
-							<li class="article-row" id={ "entry-" + e.ID }>
-								<div class="article-row__main">
-									if e.Saved {
-										<a class="article-row__title" href={ templ.SafeURL("/articles/" + e.ID) }>{ e.Title }</a>
-									} else {
-										<a class="article-row__title" href={ templ.URL(e.URL) } rel="noreferrer">{ e.Title }</a>
-									}
-									<div class="meta"><span>{ e.When }</span></div>
-								</div>
-								<div class="article-row__actions">
-									if e.Saved {
-										<span class="entry__saved">{ i18n.T(ctx, "feeds.inLibrary") }</span>
-									} else {
-										@postButton("/articles/"+e.ID+"/save", i18n.T(ctx, "feeds.save"), "btn btn--outline", map[string]string{"next": "/feeds/" + v.ID + "#entry-" + e.ID})
-									}
-								</div>
-							</li>
-						}
-					</ul>
+				/>
+				{ i18n.T(ctx, "feeds.saveAll") }
+			</label>
+			@textField(Field{ID: "tags", Name: "tags", Label: i18n.T(ctx, "feeds.tags"), LabelNote: i18n.T(ctx, "form.optional"), Hint: i18n.T(ctx, "feeds.tagsHint")}, form)
+			<div class="feed-settings__actions">
+				<button class="btn btn--quiet" type="submit">{ i18n.T(ctx, "feeds.saveSettings") }</button>
+				<button class="btn btn--quiet" type="submit" formaction={ templ.SafeURL("/feeds/" + f.ID + "/delete") }>{ i18n.T(ctx, "feeds.delete") }</button>
+			</div>
+		</form>
+	</details>
+}
+
+// entryRow is one feed entry: open ones can be saved or archived, archived
+// ones brought back, saved ones read.
+templ entryRow(e EntryRow) {
+	<li
+		if e.Saved || e.Archived {
+			class="article-row article-row--done"
+		} else {
+			class="article-row"
+		}
+		id={ "entry-" + e.ID }
+	>
+		<div class="article-row__main">
+			if e.Saved {
+				<a class="article-row__title" href={ templ.SafeURL("/articles/" + e.ID) }>{ e.Title }</a>
+			} else {
+				<a class="article-row__title" href={ templ.URL(e.URL) } rel="noreferrer">{ e.Title }</a>
+			}
+			<div class="meta">
+				if e.Feed != "" {
+					<span>{ e.Feed }</span>
 				}
-				<footer class="feed-foot">
-					@postButton("/feeds/"+v.ID+"/delete", i18n.T(ctx, "feeds.delete"), "btn btn--quiet", nil)
-				</footer>
+				<span>{ e.When }</span>
 			</div>
 		</div>
+		<div class="article-row__actions">
+			if e.Saved {
+				<span class="entry__saved">{ i18n.T(ctx, "feeds.inLibrary") }</span>
+			} else if e.Archived {
+				@archiveButton(e.ID, true, e.Back)
+			} else {
+				@postButton("/articles/"+e.ID+"/save", i18n.T(ctx, "feeds.save"), "btn btn--outline", map[string]string{"next": e.Back})
+				@archiveButton(e.ID, false, e.Back)
+			}
+		</div>
+	</li>
+}
+
+// AddFeed follows a feed, or a site by its list of posts when the address
+// has no feed.
+templ AddFeed(p Page, v AddFeedView) {
+	@Layout(p) {
+		<p class="feed-head__back"><a href="/feeds">{ i18n.T(ctx, "feeds.all") }</a></p>
+		<form class="save" method="post" action="/feeds" novalidate>
+			<label class="visually-hidden" for="url">{ i18n.T(ctx, "feeds.add.label") }</label>
+			<input
+				class="input save__input"
+				id="url"
+				name="url"
+				type="url"
+				inputmode="url"
+				autocomplete="off"
+				placeholder={ i18n.T(ctx, "feeds.add.placeholder") }
+				value={ v.Form.Value("url") }
+				required
+				if v.Form.Error("url") != "" {
+					aria-invalid="true"
+					aria-describedby="url-hint url-error"
+				} else {
+					aria-describedby="url-hint"
+				}
+			/>
+			<button class="btn" type="submit">{ i18n.T(ctx, "feeds.add.submit") }</button>
+			<span class="field__hint save__error" id="url-hint">{ i18n.T(ctx, "feeds.add.hint") }</span>
+			if v.Form.Error("url") != "" {
+				<span class="field__error save__error" id="url-error" role="alert">{ v.Form.Error("url") }</span>
+			}
+		</form>
 	}
 }
 
@@ -161,7 +244,7 @@ templ Feed(p Page, v FeedView) {
 // last button posts the same fields to follow the site.
 templ Site(p Page, v SiteView) {
 	@Layout(p) {
-		<p class="feed-head__back"><a href="/feeds">{ i18n.T(ctx, "feeds.back") }</a></p>
+		<p class="feed-head__back"><a href="/feeds">{ i18n.T(ctx, "feeds.all") }</a></p>
 		<form class="site" method="get" action="/feeds/site" novalidate>
 			<input type="hidden" name="title" value={ v.Form.Value("title") }/>
 			<div class="save">

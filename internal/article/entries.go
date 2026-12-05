@@ -73,13 +73,63 @@ func DeleteEntries(ctx context.Context, q store.Querier, user, feed uuid.UUID) e
 // EntryLimit is how many entries FeedEntries returns at most.
 const EntryLimit = 200
 
-// FeedEntries returns a feed's entries, saved or not, newest first.
+// FeedEntry is an article that came from a feed, with the feed's title.
+type FeedEntry struct {
+	Article
+	FeedID    uuid.UUID `db:"feed_id"`
+	FeedTitle string    `db:"feed_title"`
+}
+
+// Open reports whether the entry still waits for the user: neither saved
+// nor archived.
+func (e FeedEntry) Open() bool { return e.SavedAt == nil && e.ArchivedAt == nil }
+
+// FeedEntries returns the entries of feed, or of every feed for uuid.Nil,
+// newest first: only open ones (FeedEntry.Open) unless all is set.
 // shortcut: no paging, the newest EntryLimit entries only; page once feeds outgrow it.
-func FeedEntries(ctx context.Context, sc store.Scoped, feed uuid.UUID) ([]Article, error) {
-	var out []Article
-	if err := sc.Read().Select(ctx, &out, `SELECT `+listColumns+` FROM articles WHERE user_id = ? AND feed_id = ?
-		ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT ?`, sc.UserID(), feed, EntryLimit); err != nil {
+func FeedEntries(ctx context.Context, sc store.Scoped, feed uuid.UUID, all bool) ([]FeedEntry, error) {
+	q := `SELECT ` + listColumns + `, feed_id,
+			(SELECT f.title FROM feeds f WHERE f.user_id = articles.user_id AND f.id = articles.feed_id) AS feed_title
+		FROM articles WHERE user_id = ? AND feed_id IS NOT NULL`
+	args := []any{sc.UserID()}
+	if feed != uuid.Nil {
+		q += ` AND feed_id = ?`
+		args = append(args, feed)
+	}
+	if !all {
+		q += ` AND saved_at IS NULL AND archived_at IS NULL`
+	}
+	q += ` ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT ?`
+	args = append(args, EntryLimit)
+	var out []FeedEntry
+	if err := sc.Read().Select(ctx, &out, q, args...); err != nil {
 		return nil, fmt.Errorf("article: feed entries: %w", err)
 	}
 	return out, nil
+}
+
+// ArchiveEntries archives the open entries of feed, or of every feed for
+// uuid.Nil, that were found up to before, so entries that arrived after
+// the user looked stay open. It returns how many it archived.
+func ArchiveEntries(ctx context.Context, sc store.Scoped, feed uuid.UUID, before, now time.Time) (int, error) {
+	q := `UPDATE articles SET archived_at = ?, updated_at = ?
+		WHERE user_id = ? AND feed_id IS NOT NULL AND saved_at IS NULL AND archived_at IS NULL AND created_at <= ?`
+	args := []any{store.T(now), store.T(now), sc.UserID(), store.T(before)}
+	if feed != uuid.Nil {
+		q += ` AND feed_id = ?`
+		args = append(args, feed)
+	}
+	var n int64
+	err := sc.Tx(ctx, func(ctx context.Context, tx store.Querier) error {
+		res, err := tx.Exec(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+		n, err = res.RowsAffected()
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("article: archive entries: %w", err)
+	}
+	return int(n), nil
 }

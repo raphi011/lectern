@@ -87,6 +87,7 @@ templ postButton(action, label, class string, hidden map[string]string) {
 }
 
 // uploadForm posts one file as field "file", with a plain multipart form.
+// Its error is the form's error for id.
 templ uploadForm(action, id, accept, label, submit string, f Form) {
 	<form class="upload" method="post" action={ templ.SafeURL(action) } enctype="multipart/form-data">
 		<label class="field__label" for={ id }>{ label }</label>
@@ -97,13 +98,13 @@ templ uploadForm(action, id, accept, label, submit string, f Form) {
 			type="file"
 			accept={ accept }
 			required
-			if f.Error("file") != "" {
+			if f.Error(id) != "" {
 				aria-invalid="true"
 				aria-describedby={ id + "-error" }
 			}
 		/>
-		if f.Error("file") != "" {
-			<span class="field__error" id={ id + "-error" } role="alert">{ f.Error("file") }</span>
+		if f.Error(id) != "" {
+			<span class="field__error" id={ id + "-error" } role="alert">{ f.Error(id) }</span>
 		}
 		<button class="btn btn--quiet" type="submit">{ submit }</button>
 	</form>

@@ -56,9 +56,9 @@ type Feed struct {
 	LinkSel     string             `db:"link_selector"`
 	TitleSel    string             `db:"title_selector"`
 	DateSel     string             `db:"date_selector"`
-	// Unsaved is how many of its entries are not in the library; set by
-	// List only.
-	Unsaved int `db:"unsaved"`
+	// Open is how many of its entries are neither saved nor archived; set
+	// by List only.
+	Open int `db:"open"`
 }
 
 // Rule is how a site's posts are read; zero for feeds.
@@ -79,7 +79,7 @@ func (f Feed) Tags() []string {
 }
 
 const columns = `id, kind, url, title, site_url, save_all, default_tags, link_selector, title_selector, date_selector,
-	etag, last_modified, fetch_error, error_count, last_fetched_at, 0 AS unsaved`
+	etag, last_modified, fetch_error, error_count, last_fetched_at, 0 AS open`
 
 // Service follows feeds.
 type Service struct {
@@ -297,13 +297,13 @@ func Get(ctx context.Context, sc store.Scoped, id uuid.UUID) (Feed, error) {
 }
 
 // List returns the user's feeds by title, with how many entries of each
-// are not in the library.
+// are open (article.FeedEntry.Open).
 func List(ctx context.Context, sc store.Scoped) ([]Feed, error) {
 	var out []Feed
 	if err := sc.Read().Select(ctx, &out, `SELECT id, kind, url, title, site_url, save_all, default_tags, link_selector,
 			title_selector, date_selector, etag, last_modified, fetch_error, error_count, last_fetched_at,
 			(SELECT count(*) FROM articles a WHERE a.user_id = feeds.user_id AND a.feed_id = feeds.id
-				AND a.saved_at IS NULL) AS unsaved
+				AND a.saved_at IS NULL AND a.archived_at IS NULL) AS open
 		FROM feeds WHERE user_id = ? ORDER BY lower(title), id`, sc.UserID()); err != nil {
 		return nil, fmt.Errorf("feed: list: %w", err)
 	}

@@ -106,7 +106,7 @@ func TestSiteWithoutFeed(t *testing.T) {
 		if f.Kind != feed.KindSite || f.Title != "Engineering blog" || f.Rule() != want || f.Interval() != feed.SiteInterval {
 			t.Errorf("site = %+v", f)
 		}
-		entries, err := article.FeedEntries(ctx, sc, id)
+		entries, err := article.FeedEntries(ctx, sc, id, true)
 		if err != nil || len(entries) != 3 {
 			t.Fatalf("entries = %d, %v", len(entries), err)
 		}
@@ -124,7 +124,7 @@ func TestSiteWithoutFeed(t *testing.T) {
 		if err := svc.Refresh(ctx, sc, id); err != nil {
 			t.Fatal(err)
 		}
-		entries, _ = article.FeedEntries(ctx, sc, id)
+		entries, _ = article.FeedEntries(ctx, sc, id, true)
 		if len(entries) != 4 || entries[0].Title != "Our on-call handbook" {
 			t.Errorf("after refresh: %d entries, first %q", len(entries), entries[0].Title)
 		}
@@ -148,7 +148,7 @@ func TestSiteWithoutFeed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		entries, _ = article.FeedEntries(ctx, ben, undated)
+		entries, _ = article.FeedEntries(ctx, ben, undated, true)
 		if len(entries) != 2 || entries[0].Title != "Running migrations across many services" {
 			t.Errorf("undated entries out of page order: %+v", entries)
 		}

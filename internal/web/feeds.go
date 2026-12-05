@@ -6,10 +6,12 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/raphi011/lectern/internal/article"
+	"github.com/raphi011/lectern/internal/auth"
 	"github.com/raphi011/lectern/internal/feed"
 	"github.com/raphi011/lectern/internal/form"
 	"github.com/raphi011/lectern/internal/i18n"
@@ -22,11 +24,14 @@ const maxUpload = 10 << 20
 
 func (s *Server) feedRoutes(r *router) {
 	r.read("/feeds", s.user(s.feedsPage))
+	r.read("/feeds/new", s.user(s.addFeedPage))
 	r.write(http.MethodPost, "/feeds", s.user(s.addFeed))
+	r.write(http.MethodPost, "/feeds/archive", s.user(s.archiveEntries))
 	r.read("/feeds/export.opml", s.user(s.exportOPML))
 	r.write(http.MethodPost, "/feeds/import", s.user(s.importOPML))
 	r.read("/feeds/{id}", s.user(s.feedPage))
 	r.write(http.MethodPost, "/feeds/{id}", s.user(s.updateFeed))
+	r.write(http.MethodPost, "/feeds/{id}/archive", s.user(s.archiveEntries))
 	r.write(http.MethodPost, "/feeds/{id}/delete", s.user(s.deleteFeed))
 	r.write(http.MethodPost, "/import/instapaper", s.user(s.importInstapaper))
 	s.siteRoutes(r)
@@ -37,47 +42,114 @@ func (s *Server) feedsPage(w http.ResponseWriter, r *http.Request) {
 	if n, err := strconv.Atoi(r.URL.Query().Get("imported")); err == nil {
 		f.Notice = i18n.T(r.Context(), "feeds.imported", n)
 	}
-	s.renderFeeds(w, r, http.StatusOK, f)
+	sc, err := s.db.Scope(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.renderFeeds(w, r, http.StatusOK, sc, uuid.Nil, f)
 }
 
-func (s *Server) renderFeeds(w http.ResponseWriter, r *http.Request, status int, f ui.Form) {
+func (s *Server) feedPage(w http.ResponseWriter, r *http.Request) {
+	sc, id, ok := s.idRequest(w, r)
+	if !ok {
+		return
+	}
+	s.renderFeeds(w, r, http.StatusOK, sc, id, ui.Form{})
+}
+
+// renderFeeds shows the entries of the feed with id, or of every feed for
+// uuid.Nil, beside the feed list.
+func (s *Server) renderFeeds(w http.ResponseWriter, r *http.Request, status int, sc store.Scoped, id uuid.UUID, form ui.Form) {
 	ctx := r.Context()
-	sc, err := s.db.Scope(ctx)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	rows, err := s.feedRows(ctx, sc, uuid.Nil)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	p := s.page(r, i18n.T(ctx, "feeds.title"), ui.NavFeeds)
-	s.render(w, r, status, ui.Feeds(p, ui.FeedsView{Form: f, Feeds: rows}))
-}
-
-// feedRows lists the user's feeds, marking the one with id active.
-func (s *Server) feedRows(ctx context.Context, sc store.Scoped, active uuid.UUID) ([]ui.FeedRow, error) {
 	feeds, err := feed.List(ctx, sc)
 	if err != nil {
-		return nil, err
+		s.serverError(w, r, err)
+		return
 	}
-	rows := make([]ui.FeedRow, 0, len(feeds))
+	v := ui.FeedsView{Form: form, All: r.URL.Query().Get("all") == "1", Before: s.now().Format(time.RFC3339Nano)}
+	title := i18n.T(ctx, "feeds.title")
 	for _, f := range feeds {
-		row := ui.FeedRow{ID: f.ID.String(), Title: f.Title, Unsaved: f.Unsaved, Active: f.ID == active}
-		switch {
-		case f.FetchError != "" && f.Kind == feed.KindSite:
-			row.Note, row.Problem = i18n.T(ctx, "feeds.note.siteFailing"), true
-		case f.FetchError != "":
-			row.Note, row.Problem = i18n.T(ctx, "feeds.note.failing"), true
-		case f.LastFetched == nil:
-			row.Note = i18n.T(ctx, "feeds.note.waiting")
-		case f.SaveAll:
-			row.Note = i18n.T(ctx, "feeds.note.saveAll")
+		v.Feeds = append(v.Feeds, s.feedRow(ctx, f, id))
+		v.Open += f.Open
+		if f.ID != id {
+			continue
 		}
-		rows = append(rows, row)
+		title = f.Title
+		v.Feed = &ui.FeedDetail{
+			ID:      f.ID.String(),
+			Title:   f.Title,
+			URL:     f.URL,
+			SiteURL: f.SiteURL,
+			Status:  s.feedStatus(ctx, f),
+			Problem: f.FetchError != "",
+			SaveAll: f.SaveAll,
+			Site:    f.Kind == feed.KindSite,
+			Open:    f.Open,
+		}
+		if v.Form.Values == nil {
+			v.Form.Values = map[string]string{"tags": f.DefaultTags}
+		}
 	}
-	return rows, nil
+	if id != uuid.Nil && v.Feed == nil {
+		s.notFound(w, r)
+		return
+	}
+	entries, err := article.FeedEntries(ctx, sc, id, v.All)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	page := v.URL(v.All)
+	for i, a := range entries {
+		e := ui.EntryRow{ID: a.ID.String(), Title: a.Title, URL: a.URL, Saved: a.SavedAt != nil, Archived: a.ArchivedAt != nil}
+		if id == uuid.Nil {
+			e.Feed = a.FeedTitle
+		}
+		when := a.CreatedAt.Time
+		if a.PublishedAt != nil {
+			when = a.PublishedAt.Time
+		}
+		e.When = s.dateLabel(ctx, when)
+		// Acting on an open entry takes it off the list, so come back to
+		// the one after it; in the full list it stays.
+		e.Back = page + "#entry-" + e.ID
+		if a.Open() && !v.All {
+			e.Back = page
+			if i+1 < len(entries) {
+				e.Back += "#entry-" + entries[i+1].ID.String()
+			}
+		}
+		v.Entries = append(v.Entries, e)
+	}
+	p := s.page(r, title, ui.NavFeeds)
+	p.Wide = true
+	s.render(w, r, status, ui.Feeds(p, v))
+}
+
+// feedRow is f in the feed list, marked active when it is the one with id.
+func (s *Server) feedRow(ctx context.Context, f feed.Feed, active uuid.UUID) ui.FeedRow {
+	row := ui.FeedRow{ID: f.ID.String(), Title: f.Title, Open: f.Open, Active: f.ID == active}
+	switch {
+	case f.FetchError != "" && f.Kind == feed.KindSite:
+		row.Note, row.Problem = i18n.T(ctx, "feeds.note.siteFailing"), true
+	case f.FetchError != "":
+		row.Note, row.Problem = i18n.T(ctx, "feeds.note.failing"), true
+	case f.LastFetched == nil:
+		row.Note = i18n.T(ctx, "feeds.note.waiting")
+	case f.SaveAll:
+		row.Note = i18n.T(ctx, "feeds.note.saveAll")
+	}
+	return row
+}
+
+func (s *Server) addFeedPage(w http.ResponseWriter, r *http.Request) {
+	s.renderAddFeed(w, r, http.StatusOK, ui.Form{})
+}
+
+func (s *Server) renderAddFeed(w http.ResponseWriter, r *http.Request, status int, f ui.Form) {
+	p := s.page(r, i18n.T(r.Context(), "feeds.add.title"), ui.NavFeeds)
+	s.render(w, r, status, ui.AddFeed(p, ui.AddFeedView{Form: f}))
 }
 
 func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +166,7 @@ func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if f, ok := withErrors(ctx, f, err); ok {
-		s.renderFeeds(w, r, http.StatusUnprocessableEntity, f)
+		s.renderAddFeed(w, r, http.StatusUnprocessableEntity, f)
 		return
 	}
 	if err != nil {
@@ -104,62 +176,32 @@ func (s *Server) addFeed(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, "/feeds/"+id.String())
 }
 
-func (s *Server) feedPage(w http.ResponseWriter, r *http.Request) {
-	s.renderFeed(w, r, http.StatusOK, ui.Form{})
-}
-
-func (s *Server) renderFeed(w http.ResponseWriter, r *http.Request, status int, form ui.Form) {
-	ctx := r.Context()
-	sc, id, ok := s.idRequest(w, r)
-	if !ok {
-		return
-	}
-	f, err := feed.Get(ctx, sc, id)
-	if errors.Is(err, feed.ErrNotFound) {
-		s.notFound(w, r)
-		return
-	}
+// archiveEntries archives the open entries of one feed, or of every feed,
+// that the page showed (before: when it was made), then the browser goes
+// back to next.
+func (s *Server) archiveEntries(w http.ResponseWriter, r *http.Request) {
+	sc, err := s.db.Scope(r.Context())
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	rows, err := s.feedRows(ctx, sc, id)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	entries, err := article.FeedEntries(ctx, sc, id)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	if form.Values == nil {
-		form.Values = map[string]string{"tags": f.DefaultTags}
-	}
-	v := ui.FeedView{
-		Feeds:   rows,
-		Form:    form,
-		ID:      f.ID.String(),
-		Title:   f.Title,
-		URL:     f.URL,
-		SiteURL: f.SiteURL,
-		Status:  s.feedStatus(ctx, f),
-		Problem: f.FetchError != "",
-		SaveAll: f.SaveAll,
-		Site:    f.Kind == feed.KindSite,
-	}
-	for _, a := range entries {
-		e := ui.EntryRow{ID: a.ID.String(), Title: a.Title, URL: a.URL, Saved: a.SavedAt != nil}
-		when := a.CreatedAt.Time
-		if a.PublishedAt != nil {
-			when = a.PublishedAt.Time
+	id := uuid.Nil
+	if raw := r.PathValue("id"); raw != "" {
+		if id, err = uuid.Parse(raw); err != nil {
+			s.notFound(w, r)
+			return
 		}
-		e.When = s.dateLabel(ctx, when)
-		v.Entries = append(v.Entries, e)
 	}
-	p := s.page(r, f.Title, ui.NavFeeds)
-	p.Wide = true
-	s.render(w, r, status, ui.Feed(p, v))
+	before, err := time.Parse(time.RFC3339Nano, r.PostFormValue("before"))
+	if err != nil {
+		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+		return
+	}
+	if _, err := article.ArchiveEntries(r.Context(), sc, id, before, s.now()); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	seeOther(w, r, auth.SafeNext(r.PostFormValue("next")))
 }
 
 // feedStatus says how checking a feed goes.
@@ -199,7 +241,7 @@ func (s *Server) updateFeed(w http.ResponseWriter, r *http.Request) {
 	f := formOf(r, "tags")
 	err := feed.Update(ctx, sc, id, feed.Settings{SaveAll: r.PostFormValue("save_all") == "1", Tags: f.Value("tags")}, s.now())
 	if f, ok := withErrors(ctx, f, err); ok {
-		s.renderFeed(w, r, http.StatusUnprocessableEntity, f)
+		s.renderFeeds(w, r, http.StatusUnprocessableEntity, sc, id, f)
 		return
 	}
 	if errors.Is(err, feed.ErrNotFound) {
@@ -250,7 +292,7 @@ func (s *Server) importOPML(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	n, err := withUpload(w, r, "import.error.opml", func(f io.Reader) (int, error) {
+	n, err := withUpload(w, r, "opml-file", "import.error.opml", func(f io.Reader) (int, error) {
 		subs, err := feed.ParseOPML(f)
 		if err != nil {
 			return 0, err
@@ -258,7 +300,7 @@ func (s *Server) importOPML(w http.ResponseWriter, r *http.Request) {
 		return feed.Import(ctx, sc, subs, s.now())
 	})
 	if f, ok := withErrors(ctx, ui.Form{}, err); ok {
-		s.renderFeeds(w, r, http.StatusUnprocessableEntity, f)
+		s.renderAccount(w, r, http.StatusUnprocessableEntity, f, "")
 		return
 	}
 	if err != nil {
@@ -275,7 +317,7 @@ func (s *Server) importInstapaper(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	n, err := withUpload(w, r, "import.error.instapaper", func(f io.Reader) (int, error) {
+	n, err := withUpload(w, r, "instapaper-file", "import.error.instapaper", func(f io.Reader) (int, error) {
 		links, err := article.ParseInstapaper(f)
 		if err != nil {
 			return 0, err
@@ -294,13 +336,22 @@ func (s *Server) importInstapaper(w http.ResponseWriter, r *http.Request) {
 }
 
 // withUpload hands the file uploaded as field "file" to use. A missing or
-// oversized file is a form.FieldErrors with message key bad.
-func withUpload(w http.ResponseWriter, r *http.Request, bad i18n.Key, use func(io.Reader) (int, error)) (int, error) {
+// oversized file is a form.FieldErrors with message key bad. Errors for
+// field "file" are returned for id instead, the upload form's id
+// (ui.uploadForm), as one page holds several upload forms.
+func withUpload(w http.ResponseWriter, r *http.Request, id string, bad i18n.Key, use func(io.Reader) (int, error)) (int, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
 	f, _, err := r.FormFile("file")
 	if err != nil {
-		return 0, form.FieldErrors{"file": bad}
+		return 0, form.FieldErrors{id: bad}
 	}
 	defer func() { _ = f.Close() }()
-	return use(f)
+	n, err := use(f)
+	var fe form.FieldErrors
+	if errors.As(err, &fe) {
+		if msg, ok := fe["file"]; ok {
+			return n, form.FieldErrors{id: msg}
+		}
+	}
+	return n, err
 }

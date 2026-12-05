@@ -130,7 +130,8 @@ templ ErrorPage(p Page, body string) {
 	}
 }
 
-// Account shows who is signed in, imports, API tokens and the way out.
+// Account is the settings page: who is signed in, imports and exports, API
+// tokens and the way out.
 // p.User must be set.
 templ Account(p Page, v AccountView) {
 	@Layout(p) {
@@ -140,10 +141,16 @@ templ Account(p Page, v AccountView) {
 			<dt>{ i18n.T(ctx, "account.username") }</dt>
 			<dd>{ p.User.Username }</dd>
 		</dl>
-		<section class="section" aria-labelledby="import-title">
-			<h2 class="section__title" id="import-title">{ i18n.T(ctx, "import.instapaper.title") }</h2>
+		<section class="section" id="import" aria-labelledby="import-title">
+			<h2 class="section__title" id="import-title">{ i18n.T(ctx, "import.title") }</h2>
+			@uploadForm("/feeds/import", "opml-file", ".opml,.xml,text/x-opml,text/xml,application/xml", i18n.T(ctx, "feeds.opml.file"), i18n.T(ctx, "import.submit"), v.Form)
 			<p class="section__lead">{ i18n.T(ctx, "import.instapaper.lead") }</p>
 			@uploadForm("/import/instapaper", "instapaper-file", ".csv,text/csv", i18n.T(ctx, "import.instapaper.file"), i18n.T(ctx, "import.submit"), v.Form)
+		</section>
+		<section class="section" id="export" aria-labelledby="export-title">
+			<h2 class="section__title" id="export-title">{ i18n.T(ctx, "export.title") }</h2>
+			<p><a href="/feeds/export.opml" download>{ i18n.T(ctx, "feeds.opml.export") }</a></p>
+			<p><a href="/library/unread.epub" download>{ i18n.T(ctx, "library.epub") }</a></p>
 		</section>
 		<section class="section" id="tokens" aria-labelledby="tokens-title">
 			<h2 class="section__title" id="tokens-title">{ i18n.T(ctx, "tokens.title") }</h2>

@@ -66,7 +66,7 @@ func TestRunner(t *testing.T) {
 			t.Errorf("articles still waiting: %v", due)
 		}
 		for _, sc := range users {
-			if feeds, _ := feed.List(ctx, sc); len(feeds) != 1 || feeds[0].Title != "Imported" || feeds[0].Unsaved != 1 {
+			if feeds, _ := feed.List(ctx, sc); len(feeds) != 1 || feeds[0].Title != "Imported" || feeds[0].Open != 1 {
 				t.Errorf("polled feed = %+v", feeds)
 			}
 			if saved, _, _ := article.List(ctx, sc, article.Unread, "", ""); len(saved) != 1 || saved[0].FetchStatus != article.Done {

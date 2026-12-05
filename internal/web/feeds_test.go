@@ -40,7 +40,8 @@ func TestFeeds(t *testing.T) {
 		blog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/atom+xml")
 			_, _ = io.WriteString(w, `<feed xmlns="http://www.w3.org/2005/Atom"><title>Bread blog</title>
-<entry><title>Slow bread</title><link href="`+site.URL+`/bread"/></entry></feed>`)
+<entry><title>Slow bread</title><link href="`+site.URL+`/bread"/></entry>
+<entry><title>Quick rolls</title><link href="`+site.URL+`/rolls"/></entry></feed>`)
 		}))
 		t.Cleanup(blog.Close)
 
@@ -55,20 +56,72 @@ func TestFeeds(t *testing.T) {
 			t.Fatalf("follow = %d %q", status, loc)
 		}
 		_, _, body := b.get(loc)
-		entry := regexp.MustCompile(`action="(/articles/[0-9a-f-]{36}/save)"`).FindStringSubmatch(body)
-		if !strings.Contains(body, "Bread blog") || !strings.Contains(body, "Slow bread") || entry == nil {
+		saves := regexp.MustCompile(`action="(/articles/[0-9a-f-]{36})/save"`).FindAllStringSubmatch(body, -1)
+		if !strings.Contains(body, "Bread blog") || !strings.Contains(body, "Slow bread") || !strings.Contains(body, "2 left") || len(saves) != 2 {
 			t.Fatalf("feed page:\n%s", body)
 		}
+		// Unfollow sits inside the settings form, so it must not be a form.
+		if !strings.Contains(body, `formaction="`+loc+`/delete"`) {
+			t.Error("unfollow button does not post to delete")
+		}
+		// Entries list newest first: the feed gives no dates, so in its order.
+		entry, rolls := saves[0][1]+"/save", saves[1][1]
+		if _, _, body := b.get("/feeds"); !strings.Contains(body, "Quick rolls") || !strings.Contains(body, "All feeds") {
+			t.Errorf("all feeds page:\n%s", body)
+		}
 
-		// Saving an entry fetches it and keeps it in the feed, marked.
-		if status, back, _ := b.post(entry[1], url.Values{"next": {loc + "#x"}}); status != http.StatusSeeOther || back != loc+"#x" {
+		// Saving an entry fetches it and takes it off the list of open ones.
+		if status, back, _ := b.post(entry, url.Values{"next": {loc + "#x"}}); status != http.StatusSeeOther || back != loc+"#x" {
 			t.Fatalf("save entry = %d %q", status, back)
 		}
-		if _, _, body := b.get(loc); !strings.Contains(body, "In library") {
-			t.Error("saved entry not marked")
+		if _, _, body := b.get(loc); strings.Contains(body, "Slow bread") || !strings.Contains(body, "1 left") {
+			t.Errorf("saved entry still open:\n%s", body)
+		}
+		if _, _, body := b.get(loc + "?all=1"); !strings.Contains(body, "In library") {
+			t.Error("saved entry not marked in the full list")
 		}
 		if _, _, body := b.get("/library"); !strings.Contains(body, "Slow bread") {
 			t.Error("saved entry not in the library")
+		}
+
+		// Archiving one: off the list, in the full list to bring back, not
+		// in the library's archive.
+		if status, _, _ := b.post(rolls+"/archive", url.Values{"on": {"1"}, "next": {loc}}); status != http.StatusSeeOther {
+			t.Fatalf("archive entry = %d", status)
+		}
+		if _, _, body := b.get(loc); strings.Contains(body, "Quick rolls") || !strings.Contains(body, "up to date") {
+			t.Errorf("archived entry still open:\n%s", body)
+		}
+		if _, _, body := b.get(loc + "?all=1"); !strings.Contains(body, "Quick rolls") || !strings.Contains(body, `action="`+rolls+`/archive"`) {
+			t.Error("archived entry not in the full list")
+		}
+		if _, _, body := b.get("/library?view=archive"); strings.Contains(body, "Quick rolls") {
+			t.Error("archived feed entry in the library")
+		}
+		if status, _, _ := b.post(rolls+"/archive", url.Values{"on": {"0"}, "next": {loc}}); status != http.StatusSeeOther {
+			t.Fatalf("unarchive entry = %d", status)
+		}
+
+		// Archive all takes only what the page showed.
+		_, _, body = b.get("/feeds")
+		before := regexp.MustCompile(`name="before" value="([^"]+)"`).FindStringSubmatch(body)
+		if before == nil || !strings.Contains(body, "Archive all 1") {
+			t.Fatalf("no archive all:\n%s", body)
+		}
+		if status, _, _ := b.post("/feeds/archive", url.Values{"before": {"2000-01-01T00:00:00Z"}, "next": {"/feeds"}}); status != http.StatusSeeOther {
+			t.Fatalf("archive all = %d", status)
+		}
+		if _, _, body := b.get("/feeds"); !strings.Contains(body, "Quick rolls") {
+			t.Error("archive all took an entry found after the page was made")
+		}
+		if status, _, _ := b.post("/feeds/archive", url.Values{"before": {"soon"}}); status != http.StatusBadRequest {
+			t.Errorf("archive all without a time = %d", status)
+		}
+		if status, back, _ := b.post(loc+"/archive", url.Values{"before": {before[1]}, "next": {"/feeds"}}); status != http.StatusSeeOther || back != "/feeds" {
+			t.Fatalf("archive all of the feed = %d %q", status, back)
+		}
+		if _, _, body := b.get("/feeds"); strings.Contains(body, "Quick rolls") || !strings.Contains(body, "up to date") {
+			t.Errorf("after archive all:\n%s", body)
 		}
 
 		// Settings.
@@ -103,7 +156,8 @@ func TestFeeds(t *testing.T) {
 		for _, try := range []func() (int, string, string){
 			func() (int, string, string) { return other.get(loc) },
 			func() (int, string, string) { return other.post(loc+"/delete", nil) },
-			func() (int, string, string) { return other.post(entry[1], nil) },
+			func() (int, string, string) { return other.post(entry, nil) },
+			func() (int, string, string) { return other.post(rolls+"/archive", url.Values{"on": {"1"}}) },
 		} {
 			if status, _, _ := try(); status != http.StatusNotFound {
 				t.Errorf("other user = %d", status)
@@ -116,7 +170,7 @@ func TestFeeds(t *testing.T) {
 		if _, _, body := b.get("/library"); !strings.Contains(body, "Slow bread") {
 			t.Error("unfollowing removed a saved article")
 		}
-		if status, _, body := b.get("/feeds", "Accept-Language", "de"); status != http.StatusOK || !strings.Contains(body, ">Folgen<") {
+		if status, _, body := b.get("/feeds/new", "Accept-Language", "de"); status != http.StatusOK || !strings.Contains(body, ">Folgen<") {
 			t.Errorf("German feeds = %d", status)
 		}
 	})
@@ -194,7 +248,7 @@ func TestFollowSite(t *testing.T) {
 		if status != http.StatusSeeOther || !feedPath.MatchString(loc) {
 			t.Fatalf("follow site = %d %q", status, loc)
 		}
-		_, _, body = b.get(loc)
+		_, _, body = b.get(loc + "?all=1")
 		if !strings.Contains(body, "Bakery news") || !strings.Contains(body, "every 6 hours") || strings.Count(body, "In library") != 3 {
 			t.Errorf("site page:\n%s", body)
 		}
