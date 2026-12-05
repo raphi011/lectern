@@ -164,8 +164,8 @@ func title(t string, u *url.URL) string {
 	return strings.TrimPrefix(u.Hostname(), "www.")
 }
 
-// Refresh checks a feed or site for new entries, adds them, prunes old
-// unsaved ones and records when to check next. A failed check is recorded
+// Refresh checks a feed or site for new entries, adds them and records
+// when to check next. A failed check is recorded
 // on the feed, not returned; the error is for storage failures.
 func (s *Service) Refresh(ctx context.Context, sc store.Scoped, id uuid.UUID) error {
 	f, err := Get(ctx, sc, id)
@@ -190,13 +190,6 @@ func (s *Service) Refresh(ctx context.Context, sc store.Scoped, id uuid.UUID) er
 	err = sc.Tx(ctx, func(ctx context.Context, q store.Querier) error {
 		var err error
 		if added, err = article.AddEntries(ctx, q, sc.UserID(), f.ID, doc.Entries, now); err != nil {
-			return err
-		}
-		current := make([]string, 0, len(doc.Entries))
-		for _, e := range doc.Entries {
-			current = append(current, e.URL)
-		}
-		if err := article.PruneEntries(ctx, q, sc.UserID(), f.ID, current, now); err != nil {
 			return err
 		}
 		_, err = q.Exec(ctx, `UPDATE feeds SET title = ?, site_url = ?, etag = ?, last_modified = ?, fetch_error = '',

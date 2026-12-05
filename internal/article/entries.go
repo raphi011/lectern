@@ -13,9 +13,6 @@ import (
 	"github.com/raphi011/lectern/internal/store"
 )
 
-// EntryRetention is how long an unsaved feed entry is kept.
-const EntryRetention = 30 * 24 * time.Hour
-
 // Entry is an item of a feed, before it becomes an article row.
 type Entry struct {
 	URL     string
@@ -27,17 +24,14 @@ type Entry struct {
 
 // AddEntries adds a feed's entries the user has no article for yet, as
 // unsaved articles, and returns the ids and links of the new ones. Entries
-// published before the retention window are left out, so ones the feed
-// still lists are not added again after they were pruned. Entries without
-// a valid link are skipped.
+// without a valid link are skipped.
 func AddEntries(ctx context.Context, q store.Querier, user, feed uuid.UUID, entries []Entry, now time.Time) (added map[uuid.UUID]string, err error) {
-	cutoff := now.Add(-EntryRetention)
 	added = map[uuid.UUID]string{}
 	// Sources list newest first; adding the last first gives the first the
 	// newest id, so undated entries keep their order (FeedEntries).
 	for _, e := range slices.Backward(entries) {
 		u, err := fetch.ParseURL(e.URL)
-		if err != nil || len(u.String()) > maxURLLen || (e.Published != nil && e.Published.Before(cutoff)) {
+		if err != nil || len(u.String()) > maxURLLen {
 			continue
 		}
 		var published *store.Time
@@ -68,30 +62,6 @@ func AddEntries(ctx context.Context, q store.Querier, user, feed uuid.UUID, entr
 	return added, nil
 }
 
-// PruneEntries deletes a feed's unsaved entries created before the
-// retention window that the feed no longer lists (current holds the links
-// it lists now). Ones it still lists stay, so they are not added again.
-func PruneEntries(ctx context.Context, q store.Querier, user, feed uuid.UUID, current []string, now time.Time) error {
-	query := `DELETE FROM articles WHERE user_id = ? AND feed_id = ? AND saved_at IS NULL AND created_at < ?`
-	args := []any{user, feed, store.T(now.Add(-EntryRetention))}
-	var keys []string
-	for _, raw := range current {
-		if u, err := fetch.ParseURL(raw); err == nil {
-			keys = append(keys, Key(u))
-		}
-	}
-	if len(keys) > 0 {
-		query += ` AND url_key NOT IN (?` + strings.Repeat(", ?", len(keys)-1) + `)`
-		for _, k := range keys {
-			args = append(args, k)
-		}
-	}
-	if _, err := q.Exec(ctx, query, args...); err != nil {
-		return fmt.Errorf("article: prune entries: %w", err)
-	}
-	return nil
-}
-
 // DeleteEntries deletes a feed's unsaved entries, before the feed goes.
 func DeleteEntries(ctx context.Context, q store.Querier, user, feed uuid.UUID) error {
 	if _, err := q.Exec(ctx, `DELETE FROM articles WHERE user_id = ? AND feed_id = ? AND saved_at IS NULL`, user, feed); err != nil {
@@ -104,7 +74,7 @@ func DeleteEntries(ctx context.Context, q store.Querier, user, feed uuid.UUID) e
 const EntryLimit = 200
 
 // FeedEntries returns a feed's entries, saved or not, newest first.
-// shortcut: no paging, the retention window keeps a feed's entries few; page if feeds that save everything grow long.
+// shortcut: no paging, the newest EntryLimit entries only; page once feeds outgrow it.
 func FeedEntries(ctx context.Context, sc store.Scoped, feed uuid.UUID) ([]Article, error) {
 	var out []Article
 	if err := sc.Read().Select(ctx, &out, `SELECT `+listColumns+` FROM articles WHERE user_id = ? AND feed_id = ?

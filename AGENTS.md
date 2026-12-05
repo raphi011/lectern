@@ -37,7 +37,7 @@ The Stop hook (`.claude/hooks/stop.sh`) runs `gen`, `fix` and `lint` when a turn
 Settled; change them only with the owner.
 
 - **Storage.** Article text is markdown in the database. The fetched HTML (compressed) and images (named by content hash, 10 MB cap, no resizing) live under the data directory.
-- **One article table.** A feed entry and a saved article are the same row in different states. Saving runs the full fetch and image copy. Unsaved feed entries are pruned after 30 days. A feed can save every entry, with default tags.
+- **One article table.** A feed entry and a saved article are the same row in different states. Saving runs the full fetch and image copy. Unsaved feed entries are only link and metadata, and are kept until the feed is unfollowed. A feed can save every entry, with default tags.
 - **Fetching.** Plain HTTP first. Headless Chrome is a separate Deployment, used when plain fetch extracts too little or a source asks for it. No evasion of bot challenges: such sites are saved from the user's own browser with the bookmarklet.
 - **Sites without a feed.** A stored rule per source: list page, selector for post links, optional title and date selectors. Detection order: feed advertised by the page, sitemap, repeating-link heuristic; the user confirms a preview and may edit selectors. An LLM may later write the same rule format; it never runs per fetch.
 - **Polling.** Feeds hourly with conditional requests, site rules every 6 hours, backoff on errors, in-process on one replica.

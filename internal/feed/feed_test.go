@@ -135,7 +135,7 @@ func TestFollowAndRefresh(t *testing.T) {
 			t.Errorf("Add(page without a feed) = %v, want ErrNoFeed", err)
 		}
 
-		// The page advertises the feed; the old post is outside the window.
+		// The page advertises the feed; every listed post is added, old ones too.
 		id, err := svc.Add(ctx, sc, b.URL+"/")
 		if err != nil {
 			t.Fatal(err)
@@ -165,7 +165,7 @@ func TestFollowAndRefresh(t *testing.T) {
 			}
 			return out
 		}
-		if got := strings.Join(titles(), ", "); got != "Post /one" {
+		if got := strings.Join(titles(), ", "); got != "Post /one, Post /old" {
 			t.Fatalf("entries = %s", got)
 		}
 
@@ -196,7 +196,7 @@ func TestFollowAndRefresh(t *testing.T) {
 		if err := svc.Refresh(ctx, sc, id); err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Join(titles(), ", "); got != "Post (saved), Post /one" {
+		if got := strings.Join(titles(), ", "); got != "Post (saved), Post /one, Post /old" {
 			t.Errorf("entries = %s", got)
 		}
 		saved, _, _ := article.List(ctx, sc, article.Unread, "testing", "")
@@ -222,21 +222,14 @@ func TestFollowAndRefresh(t *testing.T) {
 		}
 		b.down.Store(false)
 
-		// Entries go after 30 days once the feed stops listing them; saved
-		// ones stay.
-		c.add(article.EntryRetention + time.Hour)
-		if err := svc.Refresh(ctx, sc, id); err != nil {
-			t.Fatal(err)
-		}
-		if got := strings.Join(titles(), ", "); got != "Post (saved), Post /one" {
-			t.Errorf("entries still listed = %s", got)
-		}
+		// Entries stay after the feed stops listing them.
 		b.unlist("/one")
+		c.add(365 * 24 * time.Hour)
 		if err := svc.Refresh(ctx, sc, id); err != nil {
 			t.Fatal(err)
 		}
-		if got := strings.Join(titles(), ", "); got != "Post (saved)" {
-			t.Errorf("entries after pruning = %s", got)
+		if got := strings.Join(titles(), ", "); got != "Post (saved), Post /one, Post /old" {
+			t.Errorf("entries after unlisting = %s", got)
 		}
 
 		// Another user sees none of it.

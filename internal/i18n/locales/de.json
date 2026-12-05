@@ -97,7 +97,7 @@
   "feeds.tags": "Tags für gespeicherte Einträge",
   "feeds.tagsHint": "Tags durch Kommas trennen.",
   "feeds.saveSettings": "Einstellungen speichern",
-  "feeds.noEntries": "Keine Einträge aus den letzten 30 Tagen.",
+  "feeds.noEntries": "Noch keine Einträge.",
   "feeds.inLibrary": "In der Bibliothek",
   "feeds.save": "Speichern",
   "feeds.delete": "Nicht mehr folgen",

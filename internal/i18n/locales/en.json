@@ -97,7 +97,7 @@
   "feeds.tags": "Tags for saved entries",
   "feeds.tagsHint": "Separate tags with commas.",
   "feeds.saveSettings": "Save settings",
-  "feeds.noEntries": "No entries from the last 30 days.",
+  "feeds.noEntries": "No entries yet.",
   "feeds.inLibrary": "In library",
   "feeds.save": "Save",
   "feeds.delete": "Unfollow",
