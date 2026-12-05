@@ -4,6 +4,8 @@ Self-hosted read-later and feed reader: one Go binary, server-rendered with temp
 
 The checkout folder may be called `readly`; the module, binary, image and repository are `lectern`.
 
+`origin` is <https://github.com/raphi011/lectern> (public; CI and the release workflow run there).
+
 Screen designs: <https://claude.ai/artifact/UBy5fXvT5FN4HZT6rQQFpe>. The CSS tokens come from it.
 
 ## Done means
