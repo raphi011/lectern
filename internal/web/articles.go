@@ -100,7 +100,7 @@ func (s *Server) saveArticle(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) readerPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	sc, id, ok := s.articleRequest(w, r)
+	sc, id, ok := s.idRequest(w, r)
 	if !ok {
 		return
 	}
@@ -174,7 +174,7 @@ func (s *Server) starArticle(w http.ResponseWriter, r *http.Request) {
 func (s *Server) setFlag(w http.ResponseWriter, r *http.Request,
 	set func(context.Context, store.Scoped, uuid.UUID, bool, time.Time) error,
 ) {
-	sc, id, ok := s.articleRequest(w, r)
+	sc, id, ok := s.idRequest(w, r)
 	if !ok {
 		return
 	}
@@ -191,7 +191,7 @@ func (s *Server) setFlag(w http.ResponseWriter, r *http.Request,
 }
 
 func (s *Server) refetchArticle(w http.ResponseWriter, r *http.Request) {
-	sc, id, ok := s.articleRequest(w, r)
+	sc, id, ok := s.idRequest(w, r)
 	if !ok {
 		return
 	}
@@ -211,7 +211,7 @@ func (s *Server) refetchArticle(w http.ResponseWriter, r *http.Request) {
 // to next.
 func (s *Server) saveEntry(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	sc, id, ok := s.articleRequest(w, r)
+	sc, id, ok := s.idRequest(w, r)
 	if !ok {
 		return
 	}
@@ -231,9 +231,9 @@ func (s *Server) saveEntry(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, auth.SafeNext(r.PostFormValue("next")))
 }
 
-// articleRequest returns the user's scope and the article id in the path,
+// idRequest returns the user's scope and the id in the path,
 // or answers the request itself and reports false.
-func (s *Server) articleRequest(w http.ResponseWriter, r *http.Request) (store.Scoped, uuid.UUID, bool) {
+func (s *Server) idRequest(w http.ResponseWriter, r *http.Request) (store.Scoped, uuid.UUID, bool) {
 	sc, err := s.db.Scope(r.Context())
 	if err != nil {
 		s.serverError(w, r, err)

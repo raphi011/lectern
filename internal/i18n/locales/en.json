@@ -147,5 +147,22 @@
   "site.follow": "Follow this site",
   "site.error.required": "Enter a CSS selector for the post links.",
   "site.error.selector": "That isn't a CSS selector Lectern understands.",
-  "site.error.nothing": "The rule finds no posts on the list page."
+  "site.error.nothing": "The rule finds no posts on the list page.",
+  "library.epub": "Download unread as EPUB",
+  "article.epub": "Download EPUB",
+  "epub.unread": "Unread, %s",
+  "tokens.title": "Read on an e-reader",
+  "tokens.lead": "Add the catalog address to KOReader or another OPDS app. Sign in with your username and a token as the password. A token works until you revoke it, or until you haven't signed in here for 90 days.",
+  "tokens.catalog": "Catalog address",
+  "tokens.created": "Copy this token now. It won't be shown again.",
+  "tokens.name": "Token name",
+  "tokens.namePlaceholder": "What it's for, e.g. Kobo",
+  "tokens.create": "Create token",
+  "tokens.revoke": "Revoke",
+  "tokens.unused": "Never used",
+  "tokens.used": "Last used %s",
+  "opds.unread": "Saved articles you haven't archived.",
+  "opds.starred": "Articles you starred.",
+  "opds.tags": "Tags",
+  "opds.tagsLead": "Unread articles by tag."
 }

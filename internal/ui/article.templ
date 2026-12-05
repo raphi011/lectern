@@ -80,8 +80,15 @@ templ Library(p Page, v LibraryView) {
 					</li>
 				}
 			</ul>
-			if v.Next != "" {
-				<p class="more"><a class="btn btn--quiet" href={ templ.SafeURL(v.Next) }>{ i18n.T(ctx, "library.older") }</a></p>
+			if v.Next != "" || (v.View == "unread" && v.Tag == "") {
+				<p class="more">
+					if v.Next != "" {
+						<a class="btn btn--quiet" href={ templ.SafeURL(v.Next) }>{ i18n.T(ctx, "library.older") }</a>
+					}
+					if v.View == "unread" && v.Tag == "" {
+						<a class="btn btn--quiet" href="/library/unread.epub" download>{ i18n.T(ctx, "library.epub") }</a>
+					}
+				</p>
 			}
 		}
 	}
@@ -246,6 +253,9 @@ templ Reader(p Page, v ReaderView) {
 						</form>
 					}
 					<a class="btn btn--quiet" href={ templ.URL(v.URL) } rel="noreferrer">{ i18n.T(ctx, "article.original") }</a>
+					if v.Problem == "" {
+						<a class="btn btn--quiet" href={ templ.SafeURL("/articles/" + v.ID + "/epub") } download>{ i18n.T(ctx, "article.epub") }</a>
+					}
 				</footer>
 			</main>
 		</div>

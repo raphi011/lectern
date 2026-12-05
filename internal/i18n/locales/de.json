@@ -147,5 +147,22 @@
   "site.follow": "Dieser Seite folgen",
   "site.error.required": "Gib einen CSS-Selektor für die Beitragslinks ein.",
   "site.error.selector": "Diesen CSS-Selektor versteht Lectern nicht.",
-  "site.error.nothing": "Die Regel findet auf der Listenseite keine Beiträge."
+  "site.error.nothing": "Die Regel findet auf der Listenseite keine Beiträge.",
+  "library.epub": "Ungelesene als EPUB herunterladen",
+  "article.epub": "EPUB herunterladen",
+  "epub.unread": "Ungelesen, %s",
+  "tokens.title": "Auf dem E-Reader lesen",
+  "tokens.lead": "Trag die Katalogadresse in KOReader oder einer anderen OPDS-App ein. Melde dich mit deinem Benutzernamen und einem Token als Passwort an. Ein Token gilt, bis du es widerrufst oder dich 90 Tage lang nicht hier angemeldet hast.",
+  "tokens.catalog": "Katalogadresse",
+  "tokens.created": "Kopier dieses Token jetzt. Es wird nicht noch einmal angezeigt.",
+  "tokens.name": "Name des Tokens",
+  "tokens.namePlaceholder": "Wofür es ist, z. B. Kobo",
+  "tokens.create": "Token erstellen",
+  "tokens.revoke": "Widerrufen",
+  "tokens.unused": "Nie verwendet",
+  "tokens.used": "Zuletzt verwendet: %s",
+  "opds.unread": "Gespeicherte Artikel, die du nicht archiviert hast.",
+  "opds.starred": "Artikel mit Stern.",
+  "opds.tags": "Tags",
+  "opds.tagsLead": "Ungelesene Artikel nach Tag."
 }

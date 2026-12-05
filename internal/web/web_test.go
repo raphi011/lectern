@@ -307,6 +307,16 @@ func TestRoutes(t *testing.T) {
 		"POST /import/instapaper",
 		"GET /feeds/site",
 		"POST /feeds/sites",
+		"GET /articles/{id}/epub",
+		"GET /library/unread.epub",
+		"POST /account/tokens",
+		"POST /account/tokens/{id}/revoke",
+		"GET /opds",
+		"GET /opds/unread",
+		"GET /opds/starred",
+		"GET /opds/tags",
+		"GET /opds/tags/{tag}",
+		"GET /opds/articles/{id}/epub",
 		"GET /account",
 	}
 	if !slices.Equal(r.patterns, want) {

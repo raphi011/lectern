@@ -19,9 +19,12 @@ func (s *Service) createSession(ctx context.Context, q store.Querier, userID uui
 	if _, err := q.Exec(ctx, `DELETE FROM sessions WHERE expires_at < ? OR created_at <= ?`, now, store.T(now.Add(-MaxSessionAge))); err != nil {
 		return "", err
 	}
-	_, err := q.Exec(ctx, `INSERT INTO sessions (id, user_id, user_agent, expires_at, last_seen_at, created_at, updated_at)
+	if _, err := q.Exec(ctx, `INSERT INTO sessions (id, user_id, user_agent, expires_at, last_seen_at, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		hash, userID, truncate(userAgent, maxUserAgent), store.T(now.Add(SessionTTL)), now, now, now)
+		hash, userID, truncate(userAgent, maxUserAgent), store.T(now.Add(SessionTTL)), now, now, now); err != nil {
+		return "", err
+	}
+	_, err := q.Exec(ctx, `UPDATE users SET signed_in_at = ? WHERE id = ?`, now, userID)
 	return token, err
 }
 

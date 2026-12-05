@@ -41,3 +41,21 @@ type Field struct {
 	// Attrs are extra input attributes (e.g. Datastar).
 	Attrs templ.Attributes
 }
+
+// AccountView is the account page.
+type AccountView struct {
+	Form Form
+	// OPDSURL is the catalog address for e-reader apps, or "".
+	OPDSURL string
+	Tokens  []TokenRow
+	// NewToken is a token just made, shown this once, or "".
+	NewToken string
+}
+
+// TokenRow is one API token.
+type TokenRow struct {
+	ID   string
+	Name string
+	// Used says when it was last used, already translated.
+	Used string
+}

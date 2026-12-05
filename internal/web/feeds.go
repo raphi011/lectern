@@ -110,7 +110,7 @@ func (s *Server) feedPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) renderFeed(w http.ResponseWriter, r *http.Request, status int, form ui.Form) {
 	ctx := r.Context()
-	sc, id, ok := s.articleRequest(w, r)
+	sc, id, ok := s.idRequest(w, r)
 	if !ok {
 		return
 	}
@@ -192,7 +192,7 @@ func (s *Server) feedStatus(ctx context.Context, f feed.Feed) string {
 
 func (s *Server) updateFeed(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	sc, id, ok := s.articleRequest(w, r)
+	sc, id, ok := s.idRequest(w, r)
 	if !ok {
 		return
 	}
@@ -214,7 +214,7 @@ func (s *Server) updateFeed(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteFeed(w http.ResponseWriter, r *http.Request) {
-	sc, id, ok := s.articleRequest(w, r)
+	sc, id, ok := s.idRequest(w, r)
 	if !ok {
 		return
 	}
@@ -283,7 +283,7 @@ func (s *Server) importInstapaper(w http.ResponseWriter, r *http.Request) {
 		return article.Import(ctx, sc, links, s.now())
 	})
 	if f, ok := withErrors(ctx, ui.Form{}, err); ok {
-		s.renderAccount(w, r, http.StatusUnprocessableEntity, f)
+		s.renderAccount(w, r, http.StatusUnprocessableEntity, f, "")
 		return
 	}
 	if err != nil {

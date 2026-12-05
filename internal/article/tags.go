@@ -76,3 +76,16 @@ func Tags(ctx context.Context, sc store.Scoped, id uuid.UUID) ([]string, error) 
 	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
 	return names, nil
 }
+
+// AllTags returns the names of the user's tags that are on a saved
+// article, sorted.
+func AllTags(ctx context.Context, sc store.Scoped) ([]string, error) {
+	var names []string
+	if err := sc.Read().Select(ctx, &names, `SELECT t.name FROM tags t WHERE t.user_id = ? AND EXISTS (
+			SELECT 1 FROM article_tags at JOIN articles a ON a.id = at.article_id
+			WHERE at.user_id = t.user_id AND at.tag_id = t.id AND a.saved_at IS NOT NULL)`, sc.UserID()); err != nil {
+		return nil, fmt.Errorf("article: all tags: %w", err)
+	}
+	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	return names, nil
+}

@@ -238,6 +238,7 @@ func (s *Server) Handler() http.Handler {
 	h = noStoreSignedIn(h)
 	h = withLocale(h)
 	h = s.requireSetup(h)
+	h = s.loadToken(h)
 	h = skipSession(s.auth.LoadSession, h)
 	h = s.csrf.Handler(h)
 	h = s.securityHeaders(h)
@@ -318,18 +319,14 @@ func (s *Server) routes(r *router) {
 	r.read("/{$}", s.user(http.RedirectHandler("/library", http.StatusFound).ServeHTTP))
 	s.articleRoutes(r)
 	s.feedRoutes(r)
+	s.exportRoutes(r)
 	r.read("/account", s.user(s.accountPage))
 
 	r.fallback(http.HandlerFunc(s.notFound))
 }
 
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request) {
-	s.renderAccount(w, r, http.StatusOK, ui.Form{})
-}
-
-func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, status int, f ui.Form) {
-	p := s.page(r, i18n.T(r.Context(), "account.title"), ui.NavAccount)
-	s.render(w, r, status, ui.Account(p, f))
+	s.renderAccount(w, r, http.StatusOK, ui.Form{}, "")
 }
 
 func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) {
