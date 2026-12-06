@@ -87,6 +87,9 @@ func (s *Server) renderFeeds(w http.ResponseWriter, r *http.Request, status int,
 			Site:    f.Kind == feed.KindSite,
 			Open:    f.Open,
 		}
+		if f.Kind == feed.KindSite {
+			v.Feed.RuleURL = ruleURL(f)
+		}
 		if v.Form.Values == nil {
 			v.Form.Values = map[string]string{"tags": f.DefaultTags}
 		}

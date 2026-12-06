@@ -178,6 +178,9 @@ templ feedDetail(f FeedDetail, form Form) {
 			@textField(Field{ID: "tags", Name: "tags", Label: i18n.T(ctx, "feeds.tags"), LabelNote: i18n.T(ctx, "form.optional"), Hint: i18n.T(ctx, "feeds.tagsHint")}, form)
 			<div class="feed-settings__actions">
 				<button class="btn btn--quiet" type="submit">{ i18n.T(ctx, "feeds.saveSettings") }</button>
+				if f.RuleURL != "" {
+					<a class="btn btn--quiet" href={ templ.SafeURL(f.RuleURL) }>{ i18n.T(ctx, "feeds.editRule") }</a>
+				}
 				<button class="btn btn--quiet" type="submit" formaction={ templ.SafeURL("/feeds/" + f.ID + "/delete") }>{ i18n.T(ctx, "feeds.delete") }</button>
 			</div>
 		</form>
@@ -265,6 +268,9 @@ templ Site(p Page, v SiteView) {
 	@Layout(p) {
 		<form class="site" method="get" action="/feeds/site" novalidate>
 			<input type="hidden" name="title" value={ v.Form.Value("title") }/>
+			if v.FeedID != "" {
+				<input type="hidden" name="feed" value={ v.FeedID }/>
+			}
 			<div class="save">
 				<label class="visually-hidden" for="url">{ i18n.T(ctx, "site.url") }</label>
 				<input
@@ -339,6 +345,11 @@ templ Site(p Page, v SiteView) {
 						</section>
 					}
 				</div>
+				if v.FeedID != "" {
+					<div class="site-follow">
+						<button class="btn" type="submit" formmethod="post" formaction={ templ.SafeURL("/feeds/" + v.FeedID + "/rule") }>{ i18n.T(ctx, "site.saveRule") }</button>
+					</div>
+				} else {
 				<div class="site-follow">
 					<label class="check">
 						<input
@@ -356,6 +367,7 @@ templ Site(p Page, v SiteView) {
 						<button class="btn" type="submit" formmethod="post" formaction="/feeds/sites">{ i18n.T(ctx, "site.follow") }</button>
 					</div>
 				</div>
+				}
 			}
 		</form>
 		if v.Feed != "" {

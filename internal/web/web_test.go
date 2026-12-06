@@ -317,6 +317,7 @@ func TestRoutes(t *testing.T) {
 		"POST /import/instapaper",
 		"GET /feeds/site",
 		"POST /feeds/sites",
+		"POST /feeds/{id}/rule",
 		"GET /articles/{id}/epub",
 		"GET /library/unread.epub",
 		"POST /account/tokens",

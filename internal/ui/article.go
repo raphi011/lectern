@@ -193,7 +193,9 @@ type FeedDetail struct {
 	SaveAll bool
 	// Site means it is a site read with a rule, not a feed.
 	Site bool
-	Open int
+	// RuleURL is the page that edits a site's rule; "" for a feed.
+	RuleURL string
+	Open    int
 }
 
 // AddFeedView is the page for following a feed or site.
@@ -215,6 +217,9 @@ type SiteView struct {
 	Feed    string
 	Entries []EntryRow
 	SaveAll bool
+	// FeedID is the followed site whose rule is edited, or "" when the
+	// site is not followed yet.
+	FeedID string
 }
 
 // SiteStep is one detection step, already translated.

@@ -153,6 +153,27 @@ func TestSiteWithoutFeed(t *testing.T) {
 			t.Errorf("undated entries out of page order: %+v", entries)
 		}
 
+		// Editing the rule to read dates fills them in on stored entries.
+		var fe2 form.FieldErrors
+		if err := svc.UpdateRule(ctx, ben, undated, pv.List, feed.Rule{Link: "h5 a"}); !errors.As(err, &fe2) || fe2["link_selector"] == "" {
+			t.Errorf("rule finding nothing = %v", err)
+		}
+		if err := svc.UpdateRule(ctx, ben, id, pv.List, feed.Rule{Link: "h2 a"}); !errors.Is(err, feed.ErrNotFound) {
+			t.Errorf("other user's site = %v", err)
+		}
+		if err := svc.UpdateRule(ctx, ben, undated, pv.List, feed.Rule{Link: "h2 a", Date: "time"}); err != nil {
+			t.Fatal(err)
+		}
+		if f, _ := feed.Get(ctx, ben, undated); f.Rule().Date != "time" {
+			t.Errorf("rule = %+v", f.Rule())
+		}
+		entries, _ = article.FeedEntries(ctx, ben, undated, true)
+		for _, e := range entries {
+			if e.PublishedAt == nil {
+				t.Errorf("%q still undated", e.Title)
+			}
+		}
+
 		// OPML has no place for sites.
 		var opml strings.Builder
 		if err := feed.WriteOPML(ctx, sc, &opml); err != nil || strings.Contains(opml.String(), "Engineering") {
@@ -216,6 +237,42 @@ func TestSiteFromSitemap(t *testing.T) {
 			t.Errorf("site = %+v", f)
 		}
 	})
+}
+
+// A list that writes dates as text, beside a tag that is not one, gets a
+// date selector for the element holding them.
+func TestSiteTextDates(t *testing.T) {
+	svc := newService(t, &clock{now: time.Now()})
+	card := func(slug, title, date string) string {
+		return `<a class="card" href="/blog/` + slug + `"><div class="card__tags"><span>Technology</span></div>
+<div class="card__meta"><span class="card__date">` + date + `</span><span>10:30 AM</span></div><h3>` + title + `</h3></a>`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/blog" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<html><body><main>`+
+			card("b", "Network isolation for every service", "3 March 2026")+
+			card("a", "How we moved off the monolith", "21 September 2025")+
+			card("c", "Running migrations across many services", "14 July 2026")+`</main></body></html>`)
+	}))
+	t.Cleanup(srv.Close)
+
+	pv, err := svc.Preview(t.Context(), srv.URL+"/blog", "", feed.Rule{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pv.Found != feed.StepList || pv.Rule.Date != "span.card__date" {
+		t.Fatalf("preview = %+v", pv)
+	}
+	if got := entryTitles(pv.Entries); got != "Running migrations across many services, Network isolation for every service, How we moved off the monolith" {
+		t.Errorf("entries = %s", got)
+	}
+	if d := pv.Entries[2].Published; d == nil || d.Format("2006-01-02") != "2025-09-21" {
+		t.Errorf("date = %v", d)
+	}
 }
 
 func entryTitles(entries []article.Entry) string {
