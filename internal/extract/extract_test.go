@@ -97,3 +97,91 @@ func TestOneLine(t *testing.T) {
 		t.Errorf("title %q, author %q, excerpt %q", a.Title, a.Author, a.Excerpt)
 	}
 }
+
+// The ways pages name a code block's language all end up after the fence.
+func TestCodeLanguage(t *testing.T) {
+	const filler = `<p>Enough words around the code for readability to see an article here, sentence after sentence, with commas, so that it scores.</p>`
+	tests := []struct{ name, block, want string }{
+		{"class on code", `<pre><code class="hljs language-go">x := 1</code></pre>`, "```go\n"},
+		{"data-lang on code", `<pre class="chroma"><code data-lang="Rust">let x = 1;</code></pre>`, "```rust\n"},
+		{"data-language on pre", `<pre data-language="jsx" class="shiki"><code><span class="line">x</span></code></pre>`, "```jsx\n"},
+		{"wrapper class", `<div class="highlight highlight-source-shell"><pre>ls</pre></div>`, "```shell\n"},
+		{"nothing", `<pre class="shiki golang-ish"><code class="slang-x">x</code></pre>`, "```\n"},
+		{"wrapper of two", `<div class="lang-en"><pre>a</pre><pre>b</pre></div>`, "```\n"},
+		{"unsafe name", "<pre data-lang=\"go`\nx\"><code>x</code></pre>", "```\n"},
+	}
+	pageURL, _ := url.Parse("https://example.com/post")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			page := `<html><body><article><h1>Title</h1>` + strings.Repeat(filler, 5) + tt.block + strings.Repeat(filler, 5) + `</article></body></html>`
+			a, err := extract.Page([]byte(page), "text/html", pageURL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := strings.Index(a.Markdown, "```")
+			if i < 0 || !strings.HasPrefix(a.Markdown[i:], tt.want) {
+				t.Errorf("want fence %q in:\n%s", tt.want, a.Markdown)
+			}
+		})
+	}
+}
+
+// What pages add for their own display does not show up as text.
+func TestTidy(t *testing.T) {
+	const filler = `<p>Enough words around the part under test for readability to see an article here, sentence after sentence, with commas, so that it scores.</p>`
+	tests := []struct {
+		name, part string
+		want, not  []string
+	}{
+		{"empty heading anchor", `<h2 id="a"><a href="#a"></a>Alpha</h2>`, []string{"## Alpha\n"}, []string{"](#a)"}},
+		{"heading mark", `<h2 id="b">Beta<a href="#b" title="Link">¶</a></h2>`, []string{"## Beta\n"}, []string{"¶"}},
+		{"heading label", `<h2 id="c"><a href="#c">Copy link</a>Gamma</h2>`, []string{"## Gamma\n"}, []string{"Copy"}},
+		{"heading is the link", `<h2><a href="#d">Delta</a></h2>`, []string{"## Delta\n"}, []string{"](#d)"}},
+		{"other link in heading", `<h2 id="e">Epsilon <a href="#note">see note</a></h2>`, []string{"[see note](#note)"}, nil},
+		{"line numbers", `<table><tr><td><pre>1
+2
+3</pre></td><td><pre><code data-lang="go">a
+b
+c</code></pre></td></tr></table>`, []string{"```go\na\nb\nc\n```"}, []string{"1\n2"}},
+		{"one line number", `<table><tr><td><pre>1</pre></td><td><pre>only</pre></td></tr></table>`, []string{"```\nonly\n```"}, []string{"```\n1\n```"}},
+		{"a number as code", `<pre>42</pre>`, []string{"```\n42\n```"}, nil},
+		{"break in cell", `<table><thead><tr><th>Bad</th><th>Better</th></tr></thead><tbody><tr><td><code>a_b</code><br><code>c_d</code></td><td>camel</td></tr></tbody></table>`,
+			[]string{"| Bad", "| `a_b` `c_d`"}, nil},
+		{"footnote marker", `<p>A claim<sup><a href="#fn1">12</a></sup> and x<sup>2</sup> and the 1<sup>st</sup>.</p>`, []string{"[¹²](#fn1)", "x²", "1st"}, nil},
+		{"heading in a heading", `<h1><div><h2 id="n"><a href="#n">#</a>Nested</h2></div></h1>`, []string{"Nested"}, []string{"](#n)"}},
+		{"marker in code", `<pre>x<sup>2</sup> = 4</pre>`, []string{"x2 = 4"}, nil},
+		{"empty link", `<p>Before <a href="https://example.com/big.png"><svg></svg></a> after.</p>`, []string{"Before"}, []string{"big.png"}},
+	}
+	pageURL, _ := url.Parse("https://example.com/post")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			page := `<html><body><article><h1>Title</h1>` + strings.Repeat(filler, 5) + tt.part + strings.Repeat(filler, 5) + `</article></body></html>`
+			a, err := extract.Page([]byte(page), "text/html", pageURL, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range tt.want {
+				if !strings.Contains(a.Markdown, w) {
+					t.Errorf("want %q in:\n%s", w, a.Markdown)
+				}
+			}
+			for _, n := range tt.not {
+				if strings.Contains(a.Markdown, n) {
+					t.Errorf("want no %q in:\n%s", n, a.Markdown)
+				}
+			}
+		})
+	}
+}
+
+func TestCanonical(t *testing.T) {
+	for page, want := range map[string]string{
+		`<html><head><link rel="canonical" href="https://example.com/a/"></head></html>`: "https://example.com/a/",
+		`<html><head><link rel="canonical" href="/a/"></head></html>`:                    "",
+		`<html><head><link rel="stylesheet" href="https://example.com/a.css"></head>`:    "",
+	} {
+		if got := extract.Canonical([]byte(page)); got != want {
+			t.Errorf("Canonical(%s) = %q, want %q", page, got, want)
+		}
+	}
+}
