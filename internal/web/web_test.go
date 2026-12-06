@@ -94,6 +94,18 @@ func (b *browser) get(path string, header ...string) (int, string, string) {
 	return b.do(req)
 }
 
+// open is get for an article's reader page: the address a save redirects
+// to names the article by id, and the reader sends that on to its readable
+// address.
+func (b *browser) open(path string) (int, string, string) {
+	b.t.Helper()
+	status, loc, body := b.get(path)
+	if status == http.StatusSeeOther && strings.HasPrefix(loc, "/articles/") {
+		return b.get(loc)
+	}
+	return status, loc, body
+}
+
 func (b *browser) post(path string, form url.Values, header ...string) (int, string, string) {
 	b.t.Helper()
 	req, _ := http.NewRequestWithContext(b.t.Context(), http.MethodPost, b.base+path, strings.NewReader(form.Encode()))
@@ -298,6 +310,7 @@ func TestRoutes(t *testing.T) {
 		"POST /articles/{id}/position",
 		"POST /articles/{id}/refetch",
 		"POST /articles/{id}/save",
+		"POST /articles/{id}/delete",
 		"GET /img/{name}",
 		"GET /tags",
 		"POST /tags/rename",

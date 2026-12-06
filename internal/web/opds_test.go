@@ -154,7 +154,7 @@ func TestEPUBDownloads(t *testing.T) {
 		_, loc, _ := b.post("/articles", url.Values{"url": {site.URL + "/bread"}})
 		_, failed, _ := b.post("/articles", url.Values{"url": {site.URL + "/gone"}})
 
-		if _, _, body := b.get(loc); !strings.Contains(body, `href="`+loc+`/epub"`) {
+		if _, _, body := b.open(loc); !strings.Contains(body, `href="`+loc+`/epub"`) {
 			t.Errorf("reader has no EPUB link:\n%s", body)
 		}
 		if _, _, body := b.get("/library"); !strings.Contains(body, `href="/library/unread.epub"`) {

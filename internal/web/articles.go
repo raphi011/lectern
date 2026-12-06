@@ -29,6 +29,7 @@ func (s *Server) articleRoutes(r *router) {
 	r.write(http.MethodPost, "/articles/{id}/position", s.user(s.setReadingPosition))
 	r.write(http.MethodPost, "/articles/{id}/refetch", s.user(s.refetchArticle))
 	r.write(http.MethodPost, "/articles/{id}/save", s.user(s.saveEntry))
+	r.write(http.MethodPost, "/articles/{id}/delete", s.user(s.deleteArticle))
 	r.read(article.ImagePath+"{name}", s.user(s.articleImage))
 }
 
@@ -81,6 +82,7 @@ func (s *Server) articleRows(ctx context.Context, articles []article.Article) []
 	for _, a := range articles {
 		rows = append(rows, ui.ArticleRow{
 			ID:       a.ID.String(),
+			Path:     article.Path(a.ID, a.Title),
 			Title:    a.Title,
 			Site:     a.Site,
 			Minutes:  a.Minutes(),
@@ -94,16 +96,27 @@ func (s *Server) articleRows(ctx context.Context, articles []article.Article) []
 	return rows
 }
 
+// recentArticles is how many opened articles the search page lists before a
+// search.
+const recentArticles = 10
+
 func (s *Server) searchPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
 	v := ui.SearchView{Query: strings.TrimSpace(q.Get("q"))}
-	if v.Query != "" {
-		sc, err := s.db.Scope(ctx)
+	sc, err := s.db.Scope(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if v.Query == "" {
+		recent, err := article.Recent(ctx, sc, recentArticles)
 		if err != nil {
 			s.serverError(w, r, err)
 			return
 		}
+		v.Recent = s.articleRows(ctx, recent)
+	} else {
 		articles, next, err := article.Search(ctx, sc, v.Query, q.Get("after"))
 		if err != nil {
 			s.serverError(w, r, err)
@@ -138,9 +151,30 @@ func (s *Server) saveArticle(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, "/articles/"+id.String())
 }
 
+// readerPage shows an article at its readable address (article.Path), and
+// sends any other address that names it there: a full id, or a slug from
+// before its title changed.
 func (s *Server) readerPage(w http.ResponseWriter, r *http.Request) {
-	sc, id, ok := s.idRequest(w, r)
-	if !ok {
+	sc, err := s.db.Scope(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	id, title, err := article.Find(r.Context(), sc, r.PathValue("id"))
+	if errors.Is(err, article.ErrNotFound) {
+		s.notFound(w, r)
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if path := article.Path(id, title); r.URL.Path != path {
+		seeOther(w, r, path)
+		return
+	}
+	if err := article.SetOpened(r.Context(), sc, id, s.now()); err != nil {
+		s.serverError(w, r, err)
 		return
 	}
 	s.renderReader(w, r, http.StatusOK, sc, id, ui.Form{})
@@ -167,6 +201,7 @@ func (s *Server) renderReader(w http.ResponseWriter, r *http.Request, status int
 		Form:     f,
 		Tags:     tags,
 		ID:       a.ID.String(),
+		Path:     article.Path(a.ID, a.Title),
 		URL:      a.URL,
 		Title:    a.Title,
 		Site:     a.Site,
@@ -275,6 +310,23 @@ func (s *Server) refetchArticle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	seeOther(w, r, "/articles/"+id.String())
+}
+
+func (s *Server) deleteArticle(w http.ResponseWriter, r *http.Request) {
+	sc, id, ok := s.idRequest(w, r)
+	if !ok {
+		return
+	}
+	err := s.articles.Delete(r.Context(), sc, id)
+	if errors.Is(err, article.ErrNotFound) {
+		s.notFound(w, r)
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	seeOther(w, r, "/library")
 }
 
 // saveEntry saves a feed entry to the library, then the browser goes back

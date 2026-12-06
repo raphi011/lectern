@@ -68,6 +68,11 @@ templ Feeds(p Page, v FeedsView) {
 								</ul>
 							</section>
 						}
+						if v.Next != "" {
+							<p class="more">
+								<a class="text-btn" href={ templ.SafeURL(v.Next) }>{ i18n.T(ctx, "feeds.older") }</a>
+							</p>
+						}
 					}
 				</div>
 			</div>
@@ -200,7 +205,7 @@ templ entryRow(e EntryRow) {
 	>
 		<div class="article-row__main">
 			if e.Saved {
-				<a class="article-row__title" href={ templ.SafeURL("/articles/" + e.ID) }>{ e.Title }</a>
+				<a class="article-row__title" href={ templ.SafeURL(e.Path) }>{ e.Title }</a>
 			} else {
 				<a class="article-row__title" href={ templ.URL(e.URL) } rel="noreferrer">{ e.Title }</a>
 			}

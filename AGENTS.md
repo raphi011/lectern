@@ -60,7 +60,9 @@ Settled; change them only with the owner.
 - **Fetching.** Plain HTTP first. Headless Chrome is a separate Deployment, used when plain fetch extracts too little or a source asks for it. A site behind a bot challenge is saved from the user's own browser with the bookmarklet; lectern itself fetches as an honest client.
 - **Sites without a feed.** A stored rule per source: list page, selector for post links, optional title and date selectors. Detection order: feed advertised by the page, sitemap, repeating-link heuristic; the user confirms a preview and may edit selectors. An LLM may later write the same rule format, once per source and outside the fetch path.
 - **Polling.** Feeds hourly with conditional requests, site rules every 6 hours, backoff on errors, in-process on one replica.
-- **Reading.** Library, Feeds, Tags, Search. Tags are flat. Archive, star, full-text search (FTS5 on SQLite, tsvector on Postgres, behind one function), reading position.
+- **Reading.** Library, Feeds, Tags, Search. Tags are flat. Archive, star, full-text search (FTS5 on SQLite, tsvector on Postgres, behind one function), reading position. The search page lists the last opened articles before a search.
+- **Addresses.** The reader lives at `/articles/<title slug>-<short id>`. Only the short id (last 12 hex digits of the id, unique per user) finds the article; any other address naming it redirects there. Forms, EPUB, OPDS and MCP use the full id.
+- **Delete.** Deleting an article removes its text, tags, stored page and the images no other article of the user shows. An article of a followed feed stays as an archived entry without text, so the feed does not list it as new again.
 - **Export.** One EPUB per article, an "all unread" digest EPUB, and an OPDS 1.2 catalog (Unread, Starred, per tag) with HTTP Basic auth using an API token.
 - **Capture.** Paste a link, REST API token, bookmarklet, web share target, MCP (tools in `internal/web/mcp.go`).
 - **Import.** OPML in and out; Instapaper CSV (folders become tags, Archive becomes archived, saved date kept, every link re-fetched at a throttled rate).

@@ -145,11 +145,12 @@ func importOne(ctx context.Context, q store.Querier, user uuid.UUID, l Imported,
 	if title == "" {
 		title = u.String()
 	}
-	res, err := q.Exec(ctx, `INSERT INTO articles (id, user_id, url, url_key, title, site, author, excerpt, markdown,
+	newID := store.NewID()
+	res, err := q.Exec(ctx, `INSERT INTO articles (id, short_id, user_id, url, url_key, title, site, author, excerpt, markdown,
 			word_count, fetch_status, fetch_error, saved_at, archived_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, '', '', '', 0, 'pending', '', ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, '', '', '', 0, 'pending', '', ?, ?, ?, ?)
 		ON CONFLICT (user_id, url_key) DO NOTHING`,
-		store.NewID(), user, u.String(), Key(u), title, strings.TrimPrefix(u.Hostname(), "www."),
+		newID, ShortID(newID), user, u.String(), Key(u), title, strings.TrimPrefix(u.Hostname(), "www."),
 		saved, archived, store.T(now), store.T(now))
 	if err != nil {
 		return 0, err

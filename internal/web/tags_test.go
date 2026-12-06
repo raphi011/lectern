@@ -24,7 +24,7 @@ func TestTags(t *testing.T) {
 			t.Fatalf("import = %d", status)
 		}
 		_, _, body := b.get("/library")
-		loc := regexp.MustCompile(`href="(/articles/[0-9a-f-]{36})"`).FindStringSubmatch(body)[1]
+		loc := regexp.MustCompile(`action="(/articles/[0-9a-f-]{36})/star"`).FindStringSubmatch(body)[1]
 		if !strings.Contains(body, `href="/tags"`) {
 			t.Error("library has no link to tags")
 		}
@@ -39,7 +39,7 @@ func TestTags(t *testing.T) {
 		if _, _, body := b.post(loc+"/tags/remove", url.Values{"tag": {"GO"}}); body != "" {
 			t.Errorf("remove answered %q", body)
 		}
-		if _, _, body := b.get(loc); !strings.Contains(body, `href="/library?tag=Bread"`) || strings.Contains(body, `tag=go`) || !strings.Contains(body, `action="`+loc+`/tags"`) {
+		if _, _, body := b.open(loc); !strings.Contains(body, `href="/library?tag=Bread"`) || strings.Contains(body, `tag=go`) || !strings.Contains(body, `action="`+loc+`/tags"`) {
 			t.Errorf("reader tags:\n%s", body)
 		}
 

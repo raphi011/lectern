@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -102,8 +103,37 @@ func cursor(v View, a Article) string {
 	case Archived:
 		at = a.ArchivedAt
 	}
+	return cursorAt(*at, a.ID)
+}
+
+// cursorAt encodes the position after the row sorted at (at, id).
+func cursorAt(at store.Time, id uuid.UUID) string {
 	t, _ := at.Value()
-	return fmt.Sprint(t) + "_" + a.ID.String()
+	return fmt.Sprint(t) + "_" + id.String()
+}
+
+// Recent returns the limit saved articles the user opened last, latest
+// first.
+func Recent(ctx context.Context, sc store.Scoped, limit int) ([]Article, error) {
+	var articles []Article
+	err := sc.Read().Select(ctx, &articles, `SELECT `+listColumns+` FROM articles
+		WHERE user_id = ? AND saved_at IS NOT NULL AND opened_at IS NOT NULL ORDER BY opened_at DESC, id DESC LIMIT ?`, sc.UserID(), limit)
+	if err != nil {
+		return nil, fmt.Errorf("article: recent: %w", err)
+	}
+	return articles, nil
+}
+
+// SetOpened records that the user opened an article in the reader.
+func SetOpened(ctx context.Context, sc store.Scoped, id uuid.UUID, now time.Time) error {
+	err := sc.Tx(ctx, func(ctx context.Context, q store.Querier) error {
+		_, err := q.Exec(ctx, `UPDATE articles SET opened_at = ? WHERE user_id = ? AND id = ?`, store.T(now), sc.UserID(), id)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("article: set opened: %w", err)
+	}
+	return nil
 }
 
 func parseCursor(s string) (store.Time, uuid.UUID, bool) {

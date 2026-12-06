@@ -98,14 +98,18 @@ func (s *Server) renderFeeds(w http.ResponseWriter, r *http.Request, status int,
 		s.notFound(w, r)
 		return
 	}
-	entries, err := article.FeedEntries(ctx, sc, id, v.All)
+	after := r.URL.Query().Get("after")
+	entries, next, err := article.FeedEntries(ctx, sc, id, v.All, after)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	page := v.URL(v.All)
+	if next != "" {
+		v.Next = v.PageURL(v.All, next)
+	}
+	page := v.PageURL(v.All, after)
 	for i, a := range entries {
-		e := ui.EntryRow{ID: a.ID.String(), Title: a.Title, URL: a.URL, Excerpt: a.Excerpt, Saved: a.SavedAt != nil, Archived: a.ArchivedAt != nil}
+		e := ui.EntryRow{ID: a.ID.String(), Path: article.Path(a.ID, a.Title), Title: a.Title, URL: a.URL, Excerpt: a.Excerpt, Saved: a.SavedAt != nil, Archived: a.ArchivedAt != nil}
 		if id == uuid.Nil {
 			e.Feed = a.FeedTitle
 		}
