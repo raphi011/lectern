@@ -64,30 +64,7 @@ templ Library(p Page, v LibraryView) {
 				}
 			</section>
 		} else {
-			<ul class="articles">
-				for _, a := range v.Articles {
-					<li class="article-row">
-						<div class="article-row__main">
-							<a class="article-row__title" href={ templ.SafeURL("/articles/" + a.ID) }>{ a.Title }</a>
-							<div class="meta">
-								<span>{ a.Site }</span>
-								if a.Failed {
-									<span class="meta__problem">{ i18n.T(ctx, "library.failed") }</span>
-								} else if a.Pending {
-									<span>{ i18n.T(ctx, "library.pending") }</span>
-								} else {
-									<span>{ i18n.T(ctx, "article.minutes", a.Minutes) }</span>
-								}
-								<span>{ a.Saved }</span>
-							</div>
-						</div>
-						<div class="article-row__actions">
-							@starButton(a.ID, a.Starred, libraryURL(v.View, v.Tag))
-							@archiveButton(a.ID, a.Archived, libraryURL(v.View, v.Tag))
-						</div>
-					</li>
-				}
-			</ul>
+			@articleList(v.Articles, libraryURL(v.View, v.Tag))
 			if v.Next != "" {
 				<p class="more">
 					<a class="text-btn" href={ templ.SafeURL(v.Next) }>{ i18n.T(ctx, "library.older") }</a>
@@ -95,6 +72,73 @@ templ Library(p Page, v LibraryView) {
 			}
 		}
 	}
+}
+
+// Search finds saved articles by the words in them.
+templ Search(p Page, v SearchView) {
+	@Layout(p) {
+		<form class="save" method="get" action="/search" role="search">
+			<label class="visually-hidden" for="q">{ i18n.T(ctx, "search.label") }</label>
+			<input
+				class="input save__input"
+				id="q"
+				name="q"
+				type="search"
+				autocomplete="off"
+				placeholder={ i18n.T(ctx, "search.placeholder") }
+				value={ v.Query }
+			/>
+			<button class="btn" type="submit">{ i18n.T(ctx, "search.submit") }</button>
+		</form>
+		if v.Query != "" {
+			if len(v.Articles) == 0 {
+				<section class="empty">
+					<p>{ i18n.T(ctx, "search.none", v.Query) }</p>
+				</section>
+			} else {
+				@articleList(v.Articles, searchURL(v.Query))
+				if v.Next != "" {
+					<p class="more">
+						<a class="text-btn" href={ templ.SafeURL(v.Next) }>{ i18n.T(ctx, "search.more") }</a>
+					</p>
+				}
+			}
+		}
+	}
+}
+
+// searchURL is the address of the first page of results for query.
+func searchURL(query string) string {
+	return "/search?" + url.Values{"q": {query}}.Encode()
+}
+
+// articleList is a list of articles with star and archive buttons, which
+// return to back.
+templ articleList(rows []ArticleRow, back string) {
+	<ul class="articles">
+		for _, a := range rows {
+			<li class="article-row">
+				<div class="article-row__main">
+					<a class="article-row__title" href={ templ.SafeURL("/articles/" + a.ID) }>{ a.Title }</a>
+					<div class="meta">
+						<span>{ a.Site }</span>
+						if a.Failed {
+							<span class="meta__problem">{ i18n.T(ctx, "library.failed") }</span>
+						} else if a.Pending {
+							<span>{ i18n.T(ctx, "library.pending") }</span>
+						} else {
+							<span>{ i18n.T(ctx, "article.minutes", a.Minutes) }</span>
+						}
+						<span>{ a.Saved }</span>
+					</div>
+				</div>
+				<div class="article-row__actions">
+					@starButton(a.ID, a.Starred, back)
+					@archiveButton(a.ID, a.Archived, back)
+				</div>
+			</li>
+		}
+	</ul>
 }
 
 // libraryURL is the address of a library view, limited to a tag unless it

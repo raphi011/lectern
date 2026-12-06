@@ -326,6 +326,7 @@ func (s *Server) routes(r *router) {
 	s.feedRoutes(r)
 	s.exportRoutes(r)
 	s.captureRoutes(r)
+	s.mcpRoutes(r)
 	r.read("/account", s.user(s.accountPage))
 
 	r.fallback(http.HandlerFunc(s.notFound))

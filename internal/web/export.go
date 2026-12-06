@@ -219,6 +219,7 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 	if u := s.requestBaseURL(r); u != nil {
 		v.OPDSURL = u.JoinPath(opdsPath).String()
 		v.APIURL = u.JoinPath(apiPrefix, "articles").String()
+		v.MCPURL = u.JoinPath(mcpPath).String()
 		v.Bookmarklet = bookmarklet(u.Scheme + "://" + u.Host)
 	}
 	for _, t := range tokens {
