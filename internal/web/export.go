@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -293,8 +294,11 @@ func (s *Server) writeFeed(w http.ResponseWriter, r *http.Request, kind string, 
 		s.serverError(w, r, err)
 		return
 	}
+	out = append([]byte(xml.Header), out...)
 	w.Header().Set("Content-Type", kind+";charset=utf-8")
-	_, _ = w.Write([]byte(xml.Header))
+	// The feed is built in full, so it is sent with its length rather than
+	// chunked, which Go does for bodies past its write buffer.
+	w.Header().Set("Content-Length", strconv.Itoa(len(out)))
 	_, _ = w.Write(out)
 }
 

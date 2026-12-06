@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -176,6 +177,29 @@ func TestEPUBDownloads(t *testing.T) {
 			t.Errorf("signed out = %d", status)
 		}
 	})
+}
+
+// Feeds carry their length, also past Go's write buffer, where it would
+// otherwise send them chunked.
+func TestFeedContentLength(t *testing.T) {
+	f := atomFeed{Title: "Unread"}
+	for range 100 {
+		f.Entries = append(f.Entries, atomEntry{Title: strings.Repeat("words ", 20)})
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		new(Server).writeFeed(w, r, acquisitionType, f)
+	}))
+	defer srv.Close()
+	req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, nil)
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	body, _ := io.ReadAll(res.Body)
+	if len(res.TransferEncoding) > 0 || res.ContentLength != int64(len(body)) || len(body) < 10_000 {
+		t.Errorf("transfer encoding %q, Content-Length %d, body %d bytes", res.TransferEncoding, res.ContentLength, len(body))
+	}
 }
 
 func wellFormed(t *testing.T, doc string) {
