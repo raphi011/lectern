@@ -375,3 +375,45 @@ func TestURLKey(t *testing.T) {
 		}
 	}
 }
+
+func TestReextract(t *testing.T) {
+	storetest.Each(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		svc, dir := newService(t)
+		web := newSite(t)
+		user := storetest.NewUser(t, db, "anna")
+		sc := db.ScopeFor(user)
+		id, err := svc.Save(ctx, sc, web.URL+"/post")
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, _ := article.Get(ctx, sc, id)
+		if before.FetchedURL != web.URL+"/post" {
+			t.Errorf("FetchedURL = %q", before.FetchedURL)
+		}
+
+		// From the stored page: the site is not asked for it again.
+		if err := svc.Reextract(ctx, sc, id); err != nil {
+			t.Fatal(err)
+		}
+		if a, _ := article.Get(ctx, sc, id); a.Markdown != before.Markdown || web.pages.Load() != 1 {
+			t.Errorf("after reextract: %d page fetches, markdown:\n%s", web.pages.Load(), a.Markdown)
+		}
+
+		// With its image gone from the web, the article keeps what it has.
+		web.Close()
+		if err := svc.Reextract(ctx, sc, id); !errors.Is(err, article.ErrImagesLost) {
+			t.Errorf("Reextract without images = %v, want ErrImagesLost", err)
+		}
+		if a, _ := article.Get(ctx, sc, id); a.Markdown != before.Markdown {
+			t.Errorf("markdown changed:\n%s", a.Markdown)
+		}
+
+		if err := os.Remove(filepath.Join(dir, user.String(), "html", id.String()+".html.gz")); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.Reextract(ctx, sc, id); !errors.Is(err, article.ErrNoPage) {
+			t.Errorf("Reextract without a page = %v, want ErrNoPage", err)
+		}
+	})
+}

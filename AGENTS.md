@@ -43,7 +43,7 @@ Settled; change them only with the owner.
 - **Polling.** Feeds hourly with conditional requests, site rules every 6 hours, backoff on errors, in-process on one replica.
 - **Reading.** Library, Feeds, Tags, Search. Tags are flat. Archive, star, full-text search (FTS5 on SQLite, tsvector on Postgres, behind one function), reading position.
 - **Export.** One EPUB per article, an "all unread" digest EPUB, and an OPDS 1.2 catalog (Unread, Starred, per tag) with HTTP Basic auth using an API token.
-- **Capture.** Paste a link, REST API token, bookmarklet, web share target, MCP (`save_url`, `search_articles`, `get_article`, `tag_article`, `list_feeds`, `add_feed`).
+- **Capture.** Paste a link, REST API token, bookmarklet, web share target, MCP (`save_url`, `search_articles`, `get_article`, `reextract_article`, `tag_article`, `list_feeds`, `add_feed`).
 - **Import.** OPML in and out; Instapaper CSV (folders become tags, Archive becomes archived, saved date kept, every link re-fetched at a throttled rate).
 - **Not in v1.** Offline reading, highlights, PDFs, video, email newsletters, LLM summaries or tagging, sharing between users.
 

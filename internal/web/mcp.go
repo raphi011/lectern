@@ -109,6 +109,10 @@ func (s *Server) toolErr(ctx context.Context, tool string, err error) error {
 			b.WriteString("\n- " + f + ": " + i18n.T(ctx, fe[f]))
 		}
 		return toolMessage(b.String())
+	case errors.Is(err, article.ErrNoPage):
+		return toolMessage("Nothing to extract: the article has no stored page.")
+	case errors.Is(err, article.ErrImagesLost):
+		return toolMessage("Left as it is: some of its images can no longer be fetched.")
 	case errors.Is(err, article.ErrNotFound), errors.Is(err, feed.ErrNotFound):
 		return toolMessage("Not found: no such id in this library.")
 	default:
@@ -306,6 +310,21 @@ func (s *Server) mcpServer(id *auth.Identity, lang language.Tag, schemas *mcp.Sc
 			}
 			tags, err := article.Tags(ctx, sc, articleID)
 			return mcpArticleText{mcpArticle: toMCPArticle(a), Tags: nonNil(tags), Markdown: a.Markdown}, err
+		})
+	addTool(s, srv, id, lang, &mcp.Tool{Name: "reextract_article", Title: "Extract article again",
+		Description: "Replace an article's text with a new extraction of its stored page, after the extractor improved. " +
+			"Title and tags stay; images are fetched again, and an article that would lose some is left as it is.",
+		Annotations: fetching},
+		func(ctx context.Context, sc store.Scoped, in mcpIDIn) (mcpArticle, error) {
+			articleID, err := mcpID("id", in.ID)
+			if err != nil {
+				return mcpArticle{}, err
+			}
+			if err := s.articles.Reextract(ctx, sc, articleID); err != nil {
+				return mcpArticle{}, err
+			}
+			a, err := article.Get(ctx, sc, articleID)
+			return toMCPArticle(a), err
 		})
 	addTool(s, srv, id, lang, &mcp.Tool{Name: "tag_article", Title: "Tag article",
 		Description: "Add tags to an article. Returns all its tags.", Annotations: tagging},

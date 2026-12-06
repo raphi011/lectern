@@ -95,7 +95,7 @@ func TestMCPTools(t *testing.T) {
 			names = append(names, tool.Name)
 		}
 		slices.Sort(names)
-		if want := []string{"add_feed", "get_article", "list_feeds", "save_url", "search_articles", "tag_article"}; !slices.Equal(names, want) {
+		if want := []string{"add_feed", "get_article", "list_feeds", "reextract_article", "save_url", "search_articles", "tag_article"}; !slices.Equal(names, want) {
 			t.Errorf("tools = %v", names)
 		}
 		if got := cs.InitializeResult().ServerInfo.Name; got != "lectern" {
@@ -137,6 +137,15 @@ func TestMCPTools(t *testing.T) {
 		}
 		if msg := callTool(t, cs, "tag_article", map[string]any{"id": saved.ID, "tags": []string{strings.Repeat("x", 65)}}, nil); !strings.Contains(msg, "- tags:") {
 			t.Errorf("long tag: %q", msg)
+		}
+
+		var again mcpArticle
+		callTool(t, cs, "reextract_article", map[string]any{"id": saved.ID}, &again)
+		if again.ID != saved.ID || again.Status != "done" {
+			t.Errorf("reextract: %+v", again)
+		}
+		if msg := callTool(t, cs, "reextract_article", map[string]any{"id": failed.ID}, nil); !strings.Contains(msg, "no stored page") {
+			t.Errorf("reextract of a failed fetch: %q", msg)
 		}
 
 		var text mcpArticleText

@@ -62,6 +62,11 @@ func (s *Service) fetch(ctx context.Context, sc store.Scoped, id uuid.UUID, rawU
 		return fmt.Errorf("article: store page: %w", err)
 	}
 
+	// A page from the user's browser came from wherever their browser was.
+	fetched := ""
+	if html == nil {
+		fetched = page.URL.String()
+	}
 	var published *store.Time
 	if a.Published != nil {
 		t := store.T(*a.Published)
@@ -70,9 +75,9 @@ func (s *Service) fetch(ctx context.Context, sc store.Scoped, id uuid.UUID, rawU
 	now := store.T(s.now())
 	return sc.Tx(ctx, func(ctx context.Context, q store.Querier) error {
 		_, err := q.Exec(ctx, `UPDATE articles SET title = ?, site = ?, author = ?, published_at = COALESCE(?, published_at), excerpt = ?,
-				markdown = ?, word_count = ?, fetch_status = 'done', fetch_error = '', updated_at = ?
+				markdown = ?, word_count = ?, fetch_status = 'done', fetch_error = '', fetched_url = ?, updated_at = ?
 			WHERE user_id = ? AND id = ?`,
-			a.Title, a.Site, a.Author, published, a.Excerpt, a.Markdown, a.WordCount, now, sc.UserID(), id)
+			a.Title, a.Site, a.Author, published, a.Excerpt, a.Markdown, a.WordCount, fetched, now, sc.UserID(), id)
 		if err != nil {
 			return fmt.Errorf("article: record fetch: %w", err)
 		}

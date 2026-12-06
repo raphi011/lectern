@@ -12,11 +12,14 @@ import (
 	"log/slog"
 	"math"
 	"net/url"
+	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
+	"github.com/raphi011/lectern/internal/extract"
 	"github.com/raphi011/lectern/internal/fetch"
 	"github.com/raphi011/lectern/internal/form"
 	"github.com/raphi011/lectern/internal/store"
@@ -53,8 +56,11 @@ const (
 
 // Article is one saved link.
 type Article struct {
-	ID          uuid.UUID   `db:"id"`
-	URL         string      `db:"url"`
+	ID  uuid.UUID `db:"id"`
+	URL string    `db:"url"`
+	// FetchedURL is where the stored page came from, after redirects, or
+	// "" when that is not known.
+	FetchedURL  string      `db:"fetched_url"`
 	Title       string      `db:"title"`
 	Site        string      `db:"site"`
 	Author      string      `db:"author"`
@@ -164,6 +170,69 @@ func (s *Service) Refetch(ctx context.Context, sc store.Scoped, id uuid.UUID) er
 	return s.fetch(ctx, sc, id, a.URL, nil)
 }
 
+// ErrNoPage means an article has no stored page to extract again.
+var ErrNoPage = errors.New("article: no stored page")
+
+// ErrImagesLost means extracting an article again would show fewer images
+// than it has, because some can no longer be fetched.
+var ErrImagesLost = errors.New("article: images no longer available")
+
+// Reextract replaces an article's text with a new extraction of its stored
+// page, for when extraction got better. Title, author and the rest stay.
+// The article is left as it is when that fails or would lose images.
+func (s *Service) Reextract(ctx context.Context, sc store.Scoped, id uuid.UUID) error {
+	a, err := Get(ctx, sc, id)
+	if err != nil {
+		return err
+	}
+	page, err := s.files.readHTML(sc.UserID(), id)
+	if errors.Is(err, os.ErrNotExist) {
+		return ErrNoPage
+	}
+	if err != nil {
+		return fmt.Errorf("article: read page: %w", err)
+	}
+	// Relative links resolve against where the page came from. For pages
+	// stored before that was kept, the address the page gives itself is
+	// closer to it than the saved link when the link redirected.
+	base := a.FetchedURL
+	if base == "" {
+		base = extract.Canonical(page)
+	}
+	u, err := fetch.ParseURL(base)
+	if err != nil {
+		if u, err = fetch.ParseURL(a.URL); err != nil {
+			return fmt.Errorf("article: reextract: %w", err)
+		}
+	}
+	// The stored bytes are as fetched, without the response's charset, or
+	// UTF-8 from the user's browser whatever their meta tag says.
+	contentType := "text/html"
+	if utf8.Valid(page) {
+		contentType = "text/html; charset=utf-8"
+	}
+	fctx, cancel := context.WithTimeout(ctx, fetchBudget)
+	defer cancel()
+	x, err := extract.Page(page, contentType, u, func(urls []string) map[string]string {
+		return s.storeImages(fctx, sc.UserID(), urls)
+	})
+	if err != nil {
+		return fmt.Errorf("article: reextract: %w", err)
+	}
+	const image = "](" + ImagePath
+	if strings.Count(x.Markdown, image) < strings.Count(a.Markdown, image) {
+		return ErrImagesLost
+	}
+	return sc.Tx(ctx, func(ctx context.Context, q store.Querier) error {
+		_, err := q.Exec(ctx, `UPDATE articles SET markdown = ?, word_count = ?, updated_at = ? WHERE user_id = ? AND id = ?`,
+			x.Markdown, x.WordCount, store.T(s.now()), sc.UserID(), id)
+		if err != nil {
+			return fmt.Errorf("article: reextract: %w", err)
+		}
+		return nil
+	})
+}
+
 // Get returns one of the user's articles.
 func Get(ctx context.Context, sc store.Scoped, id uuid.UUID) (Article, error) {
 	var a Article
@@ -177,7 +246,7 @@ func Get(ctx context.Context, sc store.Scoped, id uuid.UUID) (Article, error) {
 	return a, nil
 }
 
-const columns = `id, url, title, site, author, published_at, excerpt, markdown, word_count, fetch_status, fetch_error,
+const columns = `id, url, fetched_url, title, site, author, published_at, excerpt, markdown, word_count, fetch_status, fetch_error,
 	saved_at, archived_at, starred_at, created_at, updated_at`
 
 // SetArchived archives or unarchives an article.
