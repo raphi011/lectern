@@ -139,17 +139,10 @@ func sameHost(a, b *url.URL) bool {
 // when posts have dates, at most maxSiteEntries.
 func (p page) entries(r rule) []article.Entry {
 	links := cascadia.QueryAll(p.doc, r.link)
-	// links under each element, to find the element around each link that
-	// holds no other.
-	under := map[*html.Node]int{}
-	for _, n := range links {
-		for a := n.Parent; a != nil; a = a.Parent {
-			under[a]++
-		}
-	}
+	items := itemsOf(links)
 	var out []article.Entry
 	seen := map[string]int{}
-	for _, n := range links {
+	for i, n := range links {
 		href := attr(n, "href")
 		if href == "" {
 			href = strings.TrimSpace(textOf(n))
@@ -159,10 +152,7 @@ func (p page) entries(r rule) []article.Entry {
 			continue
 		}
 		u.Fragment = ""
-		item := n
-		for a := n.Parent; a != nil && under[a] == 1 && a.DataAtom != atom.Body; a = a.Parent {
-			item = a
-		}
+		item := items[i]
 		e := article.Entry{URL: u.String()}
 		if r.title == nil {
 			e.Title = collapse(textOf(n), maxTitleLen)
@@ -197,6 +187,25 @@ func (p page) entries(r rule) []article.Entry {
 		return b.Published.Compare(*a.Published)
 	})
 	return out[:min(len(out), maxSiteEntries)]
+}
+
+// itemsOf returns, for each link, the outermost element around it that
+// holds no other of the links: its post.
+func itemsOf(links []*html.Node) []*html.Node {
+	under := map[*html.Node]int{}
+	for _, n := range links {
+		for a := n.Parent; a != nil; a = a.Parent {
+			under[a]++
+		}
+	}
+	items := make([]*html.Node, len(links))
+	for i, n := range links {
+		items[i] = n
+		for a := n.Parent; a != nil && under[a] == 1 && a.DataAtom != atom.Body; a = a.Parent {
+			items[i] = a
+		}
+	}
+	return items
 }
 
 // find returns the first match in the link, else in its item.
@@ -471,13 +480,69 @@ func findList(p page) (Rule, []article.Entry) {
 	}
 	c, _ := r.compile()
 	entries := p.entries(c)
-	dated := Rule{Link: r.Link, Title: r.Title, Date: "time"}
-	if c, err := dated.compile(); err == nil {
-		if e := p.entries(c); enough(e) {
-			r, entries = dated, e
+	for _, date := range append([]string{"time"}, dateCandidates(p, c)...) {
+		dated := Rule{Link: r.Link, Title: r.Title, Date: date}
+		if c, err := dated.compile(); err == nil {
+			if e := p.entries(c); enough(e) {
+				return dated, e
+			}
 		}
 	}
 	return r, entries
+}
+
+// dateCandidates are selectors for elements whose text reads as a date,
+// such as <span class="date">21 September 2026</span>, in the posts c
+// finds; those in the most posts first, only those in at least half.
+func dateCandidates(p page, c rule) []string {
+	links := cascadia.QueryAll(p.doc, c.link)
+	count := map[string]int{}
+	for _, item := range itemsOf(links) {
+		seen := map[string]bool{}
+		walkElements(item, func(n *html.Node) {
+			sel := segment(n)
+			if seen[sel] || !isDate(n) {
+				return
+			}
+			seen[sel] = true
+			count[sel]++
+		})
+	}
+	var out []string
+	for sel, n := range count {
+		if n*2 >= len(links) {
+			out = append(out, sel)
+		}
+	}
+	slices.SortFunc(out, func(a, b string) int { return cmp.Or(cmp.Compare(count[b], count[a]), cmp.Compare(a, b)) })
+	return out
+}
+
+// isDate reports whether n holds only text, and that text is a date. A
+// date has a digit and is longer than a year or a time of day.
+func isDate(n *html.Node) bool {
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		if c.Type != html.TextNode {
+			return false
+		}
+	}
+	t := collapse(textOf(n), 100)
+	if l := len([]rune(t)); l < 6 || l > 40 || !strings.ContainsAny(t, "0123456789") {
+		return false
+	}
+	// A time of day alone parses as year 0.
+	d := parseDate(t)
+	return d != nil && d.Year() >= 1990
+}
+
+// walkElements calls fn for n and every element in it.
+func walkElements(n *html.Node, fn func(*html.Node)) {
+	if n.Type == html.ElementNode {
+		fn(n)
+	}
+	for c := n.FirstChild; c != nil; c = c.NextSibling {
+		walkElements(c, fn)
+	}
 }
 
 // pathOf is the selector path from below <body> to n, one tag (with its
@@ -490,17 +555,21 @@ func pathOf(n *html.Node) (path []string, ok bool) {
 		if noise[n.DataAtom] {
 			return nil, false
 		}
-		seg := n.Data
-		if cls, _, _ := strings.Cut(strings.TrimSpace(attr(n, "class")), " "); ident(cls) {
-			seg += "." + cls
-		}
-		path = append(path, seg)
+		path = append(path, segment(n))
 	}
 	if n == nil {
 		return nil, false
 	}
 	slices.Reverse(path)
 	return path, true
+}
+
+// segment is n's tag with its first class: one step of a selector path.
+func segment(n *html.Node) string {
+	if cls, _, _ := strings.Cut(strings.TrimSpace(attr(n, "class")), " "); ident(cls) {
+		return n.Data + "." + cls
+	}
+	return n.Data
 }
 
 // ident reports whether s can be used as a class in a selector unescaped.
@@ -596,4 +665,49 @@ func (s *Service) AddSite(ctx context.Context, sc store.Scoped, site Site) (uuid
 		return uuid.Nil, fmt.Errorf("feed: add site: %w", err)
 	}
 	return f.ID, s.saveAll(ctx, sc, f, added)
+}
+
+// UpdateRule changes where and how a followed site's posts are read, then
+// reads them: new posts are added and posts stored without a date get the
+// one the rule now finds. Bad input, and a rule that finds nothing, are a
+// form.FieldErrors.
+func (s *Service) UpdateRule(ctx context.Context, sc store.Scoped, id uuid.UUID, list string, r Rule) error {
+	f, err := Get(ctx, sc, id)
+	if err != nil {
+		return err
+	}
+	if f.Kind != KindSite {
+		return ErrNotFound
+	}
+	fctx, cancel := context.WithTimeout(ctx, fetchBudget)
+	defer cancel()
+	entries, err := s.readList(fctx, f.SiteURL, list, r)
+	if err != nil {
+		return err
+	}
+	if len(entries) == 0 {
+		return form.FieldErrors{"link_selector": "site.error.nothing"}
+	}
+	lu, _ := fetch.ParseURL(list) // readList checked it
+	now := s.now()
+	var added map[uuid.UUID]string
+	err = sc.Tx(ctx, func(ctx context.Context, q store.Querier) error {
+		// The validators belong to the old list page.
+		if _, err := q.Exec(ctx, `UPDATE feeds SET url = ?, url_key = ?, link_selector = ?, title_selector = ?, date_selector = ?,
+				etag = '', last_modified = '', fetch_error = '', error_count = 0, updated_at = ?
+			WHERE user_id = ? AND id = ?`,
+			lu.String(), article.Key(lu), strings.TrimSpace(r.Link), strings.TrimSpace(r.Title), strings.TrimSpace(r.Date),
+			store.T(now), sc.UserID(), id); err != nil {
+			return err
+		}
+		added, err = article.AddEntries(ctx, q, sc.UserID(), id, entries, now)
+		return err
+	})
+	if store.IsUniqueViolation(err) {
+		return form.FieldErrors{"list": "site.error.taken"}
+	}
+	if err != nil {
+		return fmt.Errorf("feed: update rule: %w", err)
+	}
+	return s.saveAll(ctx, sc, f, added)
 }

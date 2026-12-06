@@ -76,6 +76,19 @@ func TestSaveAndRead(t *testing.T) {
 			t.Fatalf("library = %d\n%s", status, body)
 		}
 
+		// The reader opens again where the user stopped.
+		for _, bad := range []string{"", "x", "-1", "10001"} {
+			if status, _, _ := b.post(loc+"/position", url.Values{"position": {bad}}); status != http.StatusBadRequest {
+				t.Errorf("position %q = %d", bad, status)
+			}
+		}
+		if status, _, _ := b.post(loc+"/position", url.Values{"position": {"4200"}}); status != http.StatusNoContent {
+			t.Fatalf("position = %d", status)
+		}
+		if _, _, body := b.get(loc); !strings.Contains(body, `data-position="4200"`) {
+			t.Errorf("reader misses the saved position:\n%s", body)
+		}
+
 		// Star, then archive from the reader: back to the library, where
 		// the article is no longer unread but is starred and archived.
 		if status, back, _ := b.post(loc+"/star", url.Values{"on": {"1"}, "next": {loc}}); status != http.StatusSeeOther || back != loc {
@@ -113,6 +126,9 @@ func TestSaveAndRead(t *testing.T) {
 		}
 		if status, _, _ := other.post(loc+"/star", url.Values{"on": {"0"}}); status != http.StatusNotFound {
 			t.Errorf("other user's star = %d", status)
+		}
+		if status, _, _ := other.post(loc+"/position", url.Values{"position": {"10"}}); status != http.StatusNotFound {
+			t.Errorf("other user's position = %d", status)
 		}
 		if status, _, _ := other.get(img[1]); status != http.StatusNotFound {
 			t.Errorf("other user's image = %d", status)

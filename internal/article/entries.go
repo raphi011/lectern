@@ -2,6 +2,8 @@ package article
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -23,8 +25,10 @@ type Entry struct {
 }
 
 // AddEntries adds a feed's entries the user has no article for yet, as
-// unsaved articles, and returns the ids and links of the new ones. Entries
-// without a valid link are skipped.
+// unsaved articles, and returns the ids and links of the new ones. An
+// article the user has already gets the entry's date if it had none, as
+// when a site's rule gains a date selector. Entries without a valid link
+// are skipped.
 func AddEntries(ctx context.Context, q store.Querier, user, feed uuid.UUID, entries []Entry, now time.Time) (added map[uuid.UUID]string, err error) {
 	added = map[uuid.UUID]string{}
 	// Sources list newest first; adding the last first gives the first the
@@ -44,18 +48,22 @@ func AddEntries(ctx context.Context, q store.Querier, user, feed uuid.UUID, entr
 			title = u.String()
 		}
 		id := store.NewID()
-		res, err := q.Exec(ctx, `INSERT INTO articles (id, user_id, url, url_key, title, site, author, published_at, excerpt,
+		// RETURNING gives the new id, the existing one when only the date
+		// was filled in, or no row when nothing changed.
+		var got uuid.UUID
+		err = q.Get(ctx, &got, `INSERT INTO articles (id, user_id, url, url_key, title, site, author, published_at, excerpt,
 				markdown, word_count, fetch_status, fetch_error, feed_id, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, '', 0, 'pending', '', ?, ?, ?)
-			ON CONFLICT (user_id, url_key) DO NOTHING`,
+			ON CONFLICT (user_id, url_key) DO UPDATE SET published_at = excluded.published_at
+				WHERE articles.published_at IS NULL AND excluded.published_at IS NOT NULL
+			RETURNING id`,
 			id, user, u.String(), Key(u), title, strings.TrimPrefix(u.Hostname(), "www."), published, e.Excerpt,
 			feed, store.T(now), store.T(now))
-		if err != nil {
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil:
 			return nil, fmt.Errorf("article: add entry: %w", err)
-		}
-		if n, err := res.RowsAffected(); err != nil {
-			return nil, err
-		} else if n == 1 {
+		case got == id:
 			added[id] = u.String()
 		}
 	}

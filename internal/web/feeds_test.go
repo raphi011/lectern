@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"html"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -261,6 +262,36 @@ func TestFollowSite(t *testing.T) {
 		}
 		if _, _, body := b.get("/library"); !strings.Contains(body, "Slow bread") {
 			t.Error("save every entry did not save the posts")
+		}
+
+		// The rule can be edited later, from the site's settings.
+		edit := regexp.MustCompile(`href="(/feeds/site\?[^"]+)">Edit rule`).FindStringSubmatch(body)
+		if edit == nil {
+			t.Fatalf("no edit rule link:\n%s", body)
+		}
+		_, _, body = b.get(html.UnescapeString(edit[1]))
+		if !strings.Contains(body, "Posts found: 3") || !strings.Contains(body, `formaction="`+loc+`/rule"`) || strings.Contains(body, "Follow this site") {
+			t.Fatalf("edit rule page:\n%s", body)
+		}
+		rule := url.Values{"url": {blog.URL + "/"}, "list": {blog.URL + "/"}, "title": {"Bakery news"}, "link_selector": {"h5 a"}}
+		if status, _, body := b.post(loc+"/rule", rule); status != http.StatusUnprocessableEntity || !strings.Contains(body, "finds no posts") {
+			t.Errorf("rule finding nothing = %d\n%s", status, body)
+		}
+		other := newUserBrowser(t, b, db, "ben")
+		rule.Set("link_selector", "li a")
+		if status, _, _ := other.post(loc+"/rule", rule); status != http.StatusNotFound {
+			t.Errorf("other user's rule = %d", status)
+		}
+		for _, id := range []string{strings.TrimPrefix(loc, "/feeds/"), "../account"} {
+			if status, _, _ := other.get("/feeds/site?" + url.Values{"feed": {id}, "url": {blog.URL + "/"}}.Encode()); status != http.StatusNotFound {
+				t.Errorf("edit rule page for feed %q = %d", id, status)
+			}
+		}
+		if status, back, _ := b.post(loc+"/rule", rule); status != http.StatusSeeOther || back != loc {
+			t.Fatalf("save rule = %d %q", status, back)
+		}
+		if _, _, body := b.get(loc); !strings.Contains(body, "link_selector=li+a") {
+			t.Errorf("site page after saving the rule:\n%s", body)
 		}
 	})
 }

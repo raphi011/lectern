@@ -73,8 +73,11 @@ type Article struct {
 	SavedAt     *store.Time `db:"saved_at"`
 	ArchivedAt  *store.Time `db:"archived_at"`
 	StarredAt   *store.Time `db:"starred_at"`
-	CreatedAt   store.Time  `db:"created_at"`
-	UpdatedAt   store.Time  `db:"updated_at"`
+	// ReadingPosition is how far the user has read, in ten-thousandths of
+	// the article's length.
+	ReadingPosition int        `db:"reading_position"`
+	CreatedAt       store.Time `db:"created_at"`
+	UpdatedAt       store.Time `db:"updated_at"`
 }
 
 // Minutes is the reading time at 230 words a minute, at least one.
@@ -247,7 +250,7 @@ func Get(ctx context.Context, sc store.Scoped, id uuid.UUID) (Article, error) {
 }
 
 const columns = `id, url, fetched_url, title, site, author, published_at, excerpt, markdown, word_count, fetch_status, fetch_error,
-	saved_at, archived_at, starred_at, created_at, updated_at`
+	saved_at, archived_at, starred_at, reading_position, created_at, updated_at`
 
 // SetArchived archives or unarchives an article.
 func SetArchived(ctx context.Context, sc store.Scoped, id uuid.UUID, on bool, now time.Time) error {
@@ -257,6 +260,32 @@ func SetArchived(ctx context.Context, sc store.Scoped, id uuid.UUID, on bool, no
 // SetStarred stars or unstars an article.
 func SetStarred(ctx context.Context, sc store.Scoped, id uuid.UUID, on bool, now time.Time) error {
 	return setFlag(ctx, sc, id, "starred_at", on, now)
+}
+
+// MaxPosition is the reading position at the end of an article.
+const MaxPosition = 10000
+
+// ErrBadPosition is returned for a reading position outside 0 to
+// MaxPosition.
+var ErrBadPosition = errors.New("article: reading position out of range")
+
+// SetReadingPosition records how far the user has read. It leaves
+// updated_at alone: reading is not a change to the article.
+func SetReadingPosition(ctx context.Context, sc store.Scoped, id uuid.UUID, position int) error {
+	if position < 0 || position > MaxPosition {
+		return ErrBadPosition
+	}
+	return sc.Tx(ctx, func(ctx context.Context, q store.Querier) error {
+		res, err := q.Exec(ctx, `UPDATE articles SET reading_position = ? WHERE user_id = ? AND id = ?`,
+			position, sc.UserID(), id)
+		if err != nil {
+			return fmt.Errorf("article: set reading position: %w", err)
+		}
+		if n, err := res.RowsAffected(); err == nil && n == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
 }
 
 // setFlag sets a timestamp column to now, or clears it. column is one of
