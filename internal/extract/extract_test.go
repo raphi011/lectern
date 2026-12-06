@@ -82,3 +82,18 @@ func TestNoContent(t *testing.T) {
 		t.Errorf("empty page: %v, want ErrNoContent", err)
 	}
 }
+
+// Titles and bylines wrapped across lines in the markup come out on one.
+func TestOneLine(t *testing.T) {
+	page := `<html><head><meta property="og:title" content="Durable workflows
+	- Blog"><meta name="author" content="by Ann,
+	published"></head><body><article><p>` + strings.Repeat("Some words about workflows that run for a long time. ", 40) + `</p></article></body></html>`
+	pageURL, _ := url.Parse("https://example.com/posts/x")
+	a, err := extract.Page([]byte(page), "text/html", pageURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Title != "Durable workflows - Blog" || a.Author != "by Ann, published" {
+		t.Errorf("title %q, author %q, excerpt %q", a.Title, a.Author, a.Excerpt)
+	}
+}

@@ -77,10 +77,10 @@ func Page(body []byte, contentType string, pageURL *url.URL, images Images) (Art
 	}
 
 	a := Article{
-		Title:     strings.TrimSpace(art.Title()),
-		Site:      strings.TrimSpace(art.SiteName()),
-		Author:    strings.TrimSpace(art.Byline()),
-		Excerpt:   strings.TrimSpace(art.Excerpt()),
+		Title:     oneLine(art.Title()),
+		Site:      oneLine(art.SiteName()),
+		Author:    oneLine(art.Byline()),
+		Excerpt:   oneLine(art.Excerpt()),
 		Markdown:  strings.TrimSpace(string(md)),
 		WordCount: countWords(art.Node),
 	}
@@ -213,3 +213,7 @@ func removeAttr(n *html.Node, key string) {
 		}
 	}
 }
+
+// oneLine collapses runs of whitespace, line breaks included, to one space:
+// pages wrap titles and bylines across lines in their markup.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
