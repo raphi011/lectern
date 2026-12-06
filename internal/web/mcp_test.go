@@ -153,7 +153,7 @@ func TestMCPTools(t *testing.T) {
 
 		var f mcpFeed
 		callTool(t, cs, "add_feed", map[string]any{"url": blog.URL + "/atom"}, &f)
-		if f.Title != "Bread blog" || f.Kind != "feed" {
+		if f.Title != "Bread blog" || f.Kind != "feed" || f.Open != 1 {
 			t.Errorf("feed: %+v", f)
 		}
 		if msg := callTool(t, cs, "add_feed", map[string]any{"url": site.URL + "/bread"}, nil); !strings.Contains(msg, "no feed") {

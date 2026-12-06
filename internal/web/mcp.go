@@ -74,6 +74,8 @@ func (s *Server) mcpAuth(next http.Handler) http.Handler {
 		case err != nil:
 			s.serverError(w, r, err)
 		default:
+			// recordRoute ran before the token was known.
+			requestInfo(r).user = id.UserID
 			ctx := auth.WithIdentity(r.Context(), id)
 			ctx = i18n.WithLocale(ctx, i18n.Match(id.Language, r.Header.Get("Accept-Language")))
 			next.ServeHTTP(w, r.WithContext(ctx))

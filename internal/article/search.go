@@ -49,7 +49,7 @@ func Search(ctx context.Context, sc store.Scoped, query, after string) (articles
 			SELECT ` + listColumns + ` FROM articles JOIN hits ON hits.article_id = articles.id
 			WHERE user_id = ? AND saved_at IS NOT NULL
 			ORDER BY hits.rank, id DESC LIMIT ? OFFSET ?`
-		args = []any{"{title site author markdown} : " + strings.Join(quoted, " "), sc.UserID(), PageSize + 1, offset}
+		args = []any{strings.Join(quoted, " "), sc.UserID(), PageSize + 1, offset}
 	}
 	if err := r.Select(ctx, &articles, q, args...); err != nil {
 		return nil, "", fmt.Errorf("article: search: %w", err)
@@ -61,10 +61,13 @@ func Search(ctx context.Context, sc store.Scoped, query, after string) (articles
 	return articles, next, nil
 }
 
-// searchWords splits a query into words that hold a letter or digit.
+// searchWords splits a query into words that hold a letter or digit. NUL
+// and invalid UTF-8 separate words: Postgres refuses them in text, and FTS5
+// ends a quoted string at NUL.
 func searchWords(query string) []string {
 	var words []string
-	for _, w := range strings.Fields(query) {
+	query = strings.ToValidUTF8(query, " ")
+	for _, w := range strings.FieldsFunc(query, func(r rune) bool { return r == 0 || unicode.IsSpace(r) }) {
 		if strings.IndexFunc(w, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }) >= 0 {
 			words = append(words, w)
 		}

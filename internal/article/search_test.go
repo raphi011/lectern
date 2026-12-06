@@ -67,7 +67,8 @@ func TestSearch(t *testing.T) {
 			t.Errorf("two words: %v", got)
 		}
 		// Query syntax is text, and a query of punctuation finds nothing.
-		for _, q := range []string{`"flour" OR -`, `title:x*`, `-- ""`, ""} {
+		// Bytes Postgres refuses in text, as a URL can carry them, too.
+		for _, q := range []string{`"flour" OR -`, `title:x*`, `-- ""`, "", "flour\x00water", "flour\xffwater"} {
 			if _, _, err := article.Search(ctx, anna, q, ""); err != nil {
 				t.Errorf("search %q: %v", q, err)
 			}
