@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"os"
 	"path/filepath"
@@ -43,6 +44,21 @@ func (f files) writeHTML(user, id uuid.UUID, page []byte) error {
 		}
 		return gz.Close()
 	})
+}
+
+// readHTML returns the stored page of an article, os.ErrNotExist when it
+// has none.
+func (f files) readHTML(user, id uuid.UUID) ([]byte, error) {
+	file, err := os.Open(filepath.Join(f.userDir(user, "html"), id.String()+".html.gz"))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = file.Close() }()
+	gz, err := gzip.NewReader(file)
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(io.LimitReader(gz, fetch.MaxPageBytes))
 }
 
 // saveImage stores an image under its content hash and returns its name.

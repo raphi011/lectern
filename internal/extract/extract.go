@@ -8,8 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"codeberg.org/readeck/go-readability/v2"
 	"github.com/JohannesKaufmann/html-to-markdown/v2/converter"
@@ -54,7 +58,11 @@ func Page(body []byte, contentType string, pageURL *url.URL, images Images) (Art
 	if err != nil {
 		return Article{}, fmt.Errorf("extract: parse: %w", err)
 	}
+	tagCodeLanguages(doc)
+	tidy(doc)
 	parser := readability.NewParser()
+	// The converter reads a code block's language from its class.
+	parser.KeepClasses = true
 	art, err := parser.ParseAndMutate(doc, pageURL)
 	if err != nil {
 		return Article{}, fmt.Errorf("extract: readability: %w", err)
@@ -64,6 +72,7 @@ func Page(body []byte, contentType string, pageURL *url.URL, images Images) (Art
 	}
 
 	rewriteImages(art.Node, pageURL, images)
+	dropEmptyLinks(art.Node)
 
 	conv := converter.NewConverter(converter.WithPlugins(
 		base.NewBasePlugin(),
@@ -97,6 +106,243 @@ func Page(body []byte, contentType string, pageURL *url.URL, images Images) (Art
 		return Article{}, ErrNoContent
 	}
 	return a, nil
+}
+
+// Canonical returns the address a page gives for itself in
+// <link rel="canonical">, or "" when it has none that is an http(s) URL.
+func Canonical(body []byte) string {
+	doc, err := html.Parse(bytes.NewReader(body))
+	if err != nil {
+		return ""
+	}
+	var href string
+	walk(doc, func(n *html.Node) {
+		if href == "" && n.DataAtom == atom.Link && strings.EqualFold(strings.TrimSpace(attr(n, "rel")), "canonical") {
+			href = strings.TrimSpace(attr(n, "href"))
+		}
+	})
+	if u, err := url.Parse(href); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return ""
+	}
+	return href
+}
+
+// langPrefixes are the class prefixes highlighters put before a code
+// block's language: Prism and highlight.js, CommonMark renderers, GitHub.
+var langPrefixes = []string{"language-", "lang-", "highlight-source-", "highlight-text-"}
+
+// langName is what a language may look like, so that it is safe after a
+// markdown fence.
+var langName = regexp.MustCompile(`^[a-z0-9][a-z0-9+#._-]{0,31}$`)
+
+// tagCodeLanguages leaves every pre with the class language-x when the page
+// says what language it holds, and without a class otherwise; code elements
+// in it lose theirs. Pages say it in several ways, the converter reads one.
+func tagCodeLanguages(root *html.Node) {
+	walk(root, func(pre *html.Node) {
+		if pre.DataAtom != atom.Pre {
+			return
+		}
+		lang := codeLanguage(pre)
+		walk(pre, func(n *html.Node) {
+			if n.DataAtom == atom.Code {
+				removeAttr(n, "class")
+			}
+		})
+		if lang == "" {
+			removeAttr(pre, "class")
+			return
+		}
+		setAttr(pre, "class", "language-"+lang)
+	})
+}
+
+// codeLanguage is the language named on a pre, a code element in it, or a
+// wrapper around it. Wrappers count up to three levels and only while they
+// hold no other pre, which keeps a class of the whole page out.
+func codeLanguage(pre *html.Node) string {
+	if lang := nodeLanguage(pre); lang != "" {
+		return lang
+	}
+	var lang string
+	walk(pre, func(n *html.Node) {
+		if lang == "" && n.DataAtom == atom.Code {
+			lang = nodeLanguage(n)
+		}
+	})
+	for p, i := pre.Parent, 0; lang == "" && p != nil && p.Type == html.ElementNode && i < 3; p, i = p.Parent, i+1 {
+		if countPre(p, 2) > 1 {
+			break
+		}
+		lang = nodeLanguage(p)
+	}
+	return lang
+}
+
+// nodeLanguage is the language an element names in data-language or
+// data-lang (Shiki, Chroma) or in a class with one of langPrefixes.
+func nodeLanguage(n *html.Node) string {
+	candidates := []string{attr(n, "data-language"), attr(n, "data-lang")}
+	for _, class := range strings.Fields(attr(n, "class")) {
+		for _, prefix := range langPrefixes {
+			if rest, ok := strings.CutPrefix(class, prefix); ok {
+				candidates = append(candidates, rest)
+			}
+		}
+	}
+	for _, c := range candidates {
+		if c = strings.ToLower(strings.TrimSpace(c)); c != "none" && langName.MatchString(c) {
+			return c
+		}
+	}
+	return ""
+}
+
+// superscript maps the digits of a footnote marker to characters that
+// stay raised in markdown.
+var superscript = strings.NewReplacer("0", "⁰", "1", "¹", "2", "²", "3", "³", "4", "⁴",
+	"5", "⁵", "6", "⁶", "7", "⁷", "8", "⁸", "9", "⁹")
+
+// tidy removes what pages add around their text for their own display and
+// markdown would show as text: the links headings carry to themselves, the
+// line numbers beside code, line breaks in table cells (which make the
+// converter give up on the table), and the sup around a footnote number.
+func tidy(root *html.Node) {
+	var anchors, gutters, breaks, sups []*html.Node
+	walk(root, func(n *html.Node) {
+		switch n.DataAtom {
+		case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
+			walk(n, func(a *html.Node) {
+				if a.DataAtom == atom.A && strings.HasPrefix(attr(a, "href"), "#") {
+					anchors = append(anchors, a)
+				}
+			})
+		case atom.Pre:
+			if isGutter(n) {
+				gutters = append(gutters, n)
+			}
+		case atom.Br:
+			if cell := ancestor(n, atom.Td, atom.Th); cell != nil && ancestor(n, atom.Pre) == nil {
+				breaks = append(breaks, n)
+			}
+		case atom.Sup:
+			if t := strings.TrimSpace(text(n)); t != "" && len(t) <= 3 && strings.Trim(t, "0123456789") == "" && ancestor(n, atom.Pre, atom.Code) == nil {
+				sups = append(sups, n)
+			}
+		}
+	})
+	for _, a := range anchors {
+		if a.Parent == nil {
+			continue // seen before, under a heading inside a heading
+		}
+		heading := ancestor(a, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6)
+		label := strings.TrimSpace(text(a))
+		rest := strings.TrimSpace(strings.Replace(text(heading), text(a), "", 1))
+		switch {
+		case rest == "":
+			// The heading is the link: keep its words.
+			for c := a.FirstChild; c != nil; c = a.FirstChild {
+				a.RemoveChild(c)
+				a.Parent.InsertBefore(c, a)
+			}
+			a.Parent.RemoveChild(a)
+		case !strings.ContainsFunc(label, isWord), attr(a, "href") == "#"+attr(heading, "id"):
+			// A mark or a label beside the heading's words.
+			a.Parent.RemoveChild(a)
+		}
+	}
+	for _, n := range gutters {
+		n.Parent.RemoveChild(n)
+	}
+	for _, n := range breaks {
+		n.Parent.InsertBefore(&html.Node{Type: html.TextNode, Data: " "}, n)
+		n.Parent.RemoveChild(n)
+	}
+	for _, n := range sups {
+		walk(n, func(t *html.Node) {
+			if t.Type == html.TextNode {
+				t.Data = superscript.Replace(t.Data)
+			}
+		})
+	}
+}
+
+// isGutter reports whether a pre holds only the line numbers of the code
+// beside it: counting up by one, and more than one of them unless another
+// pre shares its table row.
+func isGutter(pre *html.Node) bool {
+	fields := strings.Fields(text(pre))
+	if len(fields) == 0 {
+		return false
+	}
+	prev := 0
+	for i, f := range fields {
+		n, err := strconv.Atoi(f)
+		if err != nil || (i > 0 && n != prev+1) {
+			return false
+		}
+		prev = n
+	}
+	if len(fields) > 1 {
+		return true
+	}
+	row := ancestor(pre, atom.Tr)
+	return row != nil && countPre(row, 2) > 1
+}
+
+// countPre counts the pre elements in n, stopping at limit: a page of
+// thousands of code blocks is otherwise walked once for each of them.
+func countPre(n *html.Node, limit int) int {
+	count := 0
+	if n.DataAtom == atom.Pre {
+		count = 1
+	}
+	for c := n.FirstChild; c != nil && count < limit; c = c.NextSibling {
+		count += countPre(c, limit-count)
+	}
+	return count
+}
+
+// dropEmptyLinks removes links that show nothing: no text and no image,
+// as an icon link or the wrapper of a dropped image leaves behind.
+func dropEmptyLinks(root *html.Node) {
+	var empty []*html.Node
+	walk(root, func(n *html.Node) {
+		if n.DataAtom != atom.A || strings.TrimSpace(text(n)) != "" {
+			return
+		}
+		img := false
+		walk(n, func(c *html.Node) { img = img || c.DataAtom == atom.Img })
+		if !img && n.Parent != nil {
+			empty = append(empty, n)
+		}
+	})
+	for _, n := range empty {
+		n.Parent.RemoveChild(n)
+	}
+}
+
+func isWord(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// text is the text in n.
+func text(n *html.Node) string {
+	var b strings.Builder
+	walk(n, func(c *html.Node) {
+		if c.Type == html.TextNode {
+			b.WriteString(c.Data)
+		}
+	})
+	return b.String()
+}
+
+// ancestor is the nearest element around n that is one of atoms, or nil.
+func ancestor(n *html.Node, atoms ...atom.Atom) *html.Node {
+	for p := n.Parent; p != nil; p = p.Parent {
+		if slices.Contains(atoms, p.DataAtom) {
+			return p
+		}
+	}
+	return nil
 }
 
 // rewriteImages points every img at the src images returns for it and

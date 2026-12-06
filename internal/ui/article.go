@@ -5,7 +5,9 @@ import (
 	"io"
 
 	"github.com/a-h/templ"
+	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
 	"github.com/yuin/goldmark"
+	highlighting "github.com/yuin/goldmark-highlighting/v2"
 	"github.com/yuin/goldmark/extension"
 )
 
@@ -78,7 +80,11 @@ type TagRow struct {
 // md renders article markdown. Raw HTML in it is dropped and dangerous
 // link targets (javascript: and the like) are blanked, since WithUnsafe is
 // not set, so stored text cannot inject markup or script.
-var md = goldmark.New(goldmark.WithExtensions(extension.Table, extension.Strikethrough))
+//
+// Code blocks that name their language are highlighted with classes
+// (.chroma in app.css); the rest render plain.
+var md = goldmark.New(goldmark.WithExtensions(extension.Table, extension.Strikethrough,
+	highlighting.NewHighlighting(highlighting.WithFormatOptions(chromahtml.WithClasses(true)))))
 
 // markdown renders src as HTML.
 func markdown(src string) templ.Component {

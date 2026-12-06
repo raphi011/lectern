@@ -298,6 +298,13 @@ a:hover { text-decoration: underline; }
 .prose pre { padding: 16px 18px; border-radius: 10px; background: var(--code); overflow-x: auto; font-size: 14px; line-height: 1.6; }
 .prose code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85em; }
 .prose pre code { font-size: inherit; }
+/* Highlighted code: Chroma's token classes, in the colours the page has. */
+.chroma :is(.k, .kc, .kd, .kn, .kp, .kr, .kt, .nt) { color: var(--accent); }
+.chroma :is(.s, .sa, .sb, .sc, .dl, .sd, .s2, .se, .sh, .si, .sx, .sr, .s1, .ss) { color: var(--ok); }
+.chroma :is(.c, .ch, .cm, .c1, .cs, .cp, .cpf) { color: var(--muted); font-style: italic; }
+.chroma :is(.m, .mb, .mf, .mh, .mi, .il, .mo, .nb) { color: var(--star); }
+.chroma :is(.gd, .err) { color: var(--danger); }
+.chroma .gi { color: var(--ok); }
 .prose :not(pre) > code { padding: 1px 5px; border-radius: 4px; background: var(--code); }
 .prose table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; font: 15px/1.5 var(--font-ui); }
 .prose th, .prose td { padding: 6px 12px; border-bottom: 1px solid var(--line); text-align: left; }
