@@ -78,6 +78,16 @@ func List(ctx context.Context, sc store.Scoped, v View, tag, after string) (arti
 	return articles, next, nil
 }
 
+// CountUnread counts the user's unread articles.
+func CountUnread(ctx context.Context, sc store.Scoped) (int, error) {
+	filter, _ := Unread.query()
+	var n int
+	if err := sc.Read().Get(ctx, &n, `SELECT COUNT(*) FROM articles WHERE user_id = ? AND `+filter, sc.UserID()); err != nil {
+		return 0, fmt.Errorf("article: count unread: %w", err)
+	}
+	return n, nil
+}
+
 // cursor encodes the position after a, in v's sort order.
 func cursor(v View, a Article) string {
 	at := a.SavedAt

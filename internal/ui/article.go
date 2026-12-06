@@ -112,6 +112,33 @@ func (v FeedsView) Left() int {
 	return v.Open
 }
 
+// EntryDay is the entries of one date, in list order.
+type EntryDay struct {
+	Label   string
+	Entries []EntryRow
+}
+
+// Days groups the entries by date. Entries come newest first, so each
+// date's entries are next to each other.
+func (v FeedsView) Days() []EntryDay {
+	var days []EntryDay
+	for _, e := range v.Entries {
+		if n := len(days); n == 0 || days[n-1].Label != e.When {
+			days = append(days, EntryDay{Label: e.When})
+		}
+		days[len(days)-1].Entries = append(days[len(days)-1].Entries, e)
+	}
+	return days
+}
+
+// ActiveTitle is the name of the feed shown, for the feed picker.
+func (v FeedsView) ActiveTitle(all string) string {
+	if v.Feed != nil {
+		return v.Feed.Title
+	}
+	return all
+}
+
 // FeedRow is one feed in the list.
 type FeedRow struct {
 	ID    string
@@ -175,8 +202,10 @@ type EntryRow struct {
 	Title string
 	URL   string
 	// When is the already-formatted date it was published or found.
-	When  string
-	Saved bool
+	When string
+	// Excerpt is the summary the feed sent, or "".
+	Excerpt string
+	Saved   bool
 	// Archived means it was archived without saving it.
 	Archived bool
 	// Feed is the title of its feed, shown in lists of several feeds.

@@ -102,7 +102,7 @@ func (s *Server) renderFeeds(w http.ResponseWriter, r *http.Request, status int,
 	}
 	page := v.URL(v.All)
 	for i, a := range entries {
-		e := ui.EntryRow{ID: a.ID.String(), Title: a.Title, URL: a.URL, Saved: a.SavedAt != nil, Archived: a.ArchivedAt != nil}
+		e := ui.EntryRow{ID: a.ID.String(), Title: a.Title, URL: a.URL, Excerpt: a.Excerpt, Saved: a.SavedAt != nil, Archived: a.ArchivedAt != nil}
 		if id == uuid.Nil {
 			e.Feed = a.FeedTitle
 		}
@@ -124,6 +124,9 @@ func (s *Server) renderFeeds(w http.ResponseWriter, r *http.Request, status int,
 	}
 	p := s.page(r, title, ui.NavFeeds)
 	p.Wide = true
+	if v.Left() > 0 {
+		p.Count = i18n.T(ctx, "feeds.left", v.Left())
+	}
 	s.render(w, r, status, ui.Feeds(p, v))
 }
 

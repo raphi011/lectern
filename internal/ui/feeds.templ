@@ -7,7 +7,7 @@ import (
 )
 
 // Feeds is the feed list beside the entries of every feed, or of one feed
-// with its status and settings. Below 1100px the list is a row of chips
+// with its status and settings. Below 1100px the list folds into a picker
 // above the entries.
 templ Feeds(p Page, v FeedsView) {
 	@Layout(p) {
@@ -22,28 +22,32 @@ templ Feeds(p Page, v FeedsView) {
 				<aside class="feed-layout__aside" aria-labelledby="feeds-list-title">
 					<div class="feed-aside__head">
 						<h2 class="feed-aside__title" id="feeds-list-title">{ i18n.T(ctx, "feeds.list") }</h2>
-						<a class="icon-btn" href="/feeds/new" aria-label={ i18n.T(ctx, "feeds.add.title") } title={ i18n.T(ctx, "feeds.add.title") }>
-							<svg aria-hidden="true" class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
-						</a>
+						@addFeedLink()
 					</div>
 					@feedList(v)
 				</aside>
 				<div class="feed-layout__main">
+					<details class="feed-picker">
+						<summary class="feed-picker__summary">
+							<span class="feed-picker__current">{ v.ActiveTitle(i18n.T(ctx, "feeds.all")) }</span>
+							<svg aria-hidden="true" class="feed-picker__chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"></path></svg>
+						</summary>
+						<div class="feed-picker__panel">
+							@feedList(v)
+							<a class="btn btn--quiet feed-picker__add" href="/feeds/new">{ i18n.T(ctx, "feeds.add.title") }</a>
+						</div>
+					</details>
 					if v.Feed != nil {
 						@feedDetail(*v.Feed, v.Form)
 					}
-					<div class="feed-toolbar">
-						<p class="feed-toolbar__left">{ i18n.T(ctx, "feeds.left", v.Left()) }</p>
-						<div class="feed-toolbar__actions">
-							if v.All {
-								<a class="filter" href={ templ.SafeURL(v.URL(false)) }>{ i18n.T(ctx, "feeds.hideDone") }</a>
-							} else {
-								<a class="filter" href={ templ.SafeURL(v.URL(true)) }>{ i18n.T(ctx, "feeds.showDone") }</a>
-							}
-							if v.Left() > 0 {
-								@postButton(v.ArchiveAction(), i18n.T(ctx, "feeds.archiveAll", v.Left()), "btn btn--quiet btn--small", map[string]string{"before": v.Before, "next": v.URL(v.All)})
-							}
-						</div>
+					<div class="toolbar">
+						<nav class="filters" aria-label={ i18n.T(ctx, "feeds.filter") }>
+							@filterLink(v.URL(false), i18n.T(ctx, "feeds.view.open"), !v.All)
+							@filterLink(v.URL(true), i18n.T(ctx, "feeds.view.all"), v.All)
+						</nav>
+						if v.Left() > 0 {
+							@postButton(v.ArchiveAction(), i18n.T(ctx, "feeds.archiveAll", v.Left()), "btn btn--quiet btn--small", map[string]string{"before": v.Before, "next": v.URL(v.All)})
+						}
 					</div>
 					if len(v.Entries) == 0 {
 						<section class="empty">
@@ -54,16 +58,27 @@ templ Feeds(p Page, v FeedsView) {
 							}
 						</section>
 					} else {
-						<ul class="articles">
-							for _, e := range v.Entries {
-								@entryRow(e)
-							}
-						</ul>
+						for _, d := range v.Days() {
+							<section class="entry-day">
+								<h2 class="entry-day__label">{ d.Label }</h2>
+								<ul class="articles">
+									for _, e := range d.Entries {
+										@entryRow(e)
+									}
+								</ul>
+							</section>
+						}
 					}
 				</div>
 			</div>
 		}
 	}
+}
+
+templ addFeedLink() {
+	<a class="icon-btn" href="/feeds/new" aria-label={ i18n.T(ctx, "feeds.add.title") } title={ i18n.T(ctx, "feeds.add.title") }>
+		<svg aria-hidden="true" class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+	</a>
 }
 
 templ feedList(v FeedsView) {
@@ -186,12 +201,12 @@ templ entryRow(e EntryRow) {
 			} else {
 				<a class="article-row__title" href={ templ.URL(e.URL) } rel="noreferrer">{ e.Title }</a>
 			}
-			<div class="meta">
-				if e.Feed != "" {
-					<span>{ e.Feed }</span>
-				}
-				<span>{ e.When }</span>
-			</div>
+			if e.Excerpt != "" {
+				<p class="article-row__excerpt">{ e.Excerpt }</p>
+			}
+			if e.Feed != "" {
+				<div class="meta"><span>{ e.Feed }</span></div>
+			}
 		</div>
 		<div class="article-row__actions">
 			if e.Saved {
@@ -199,7 +214,12 @@ templ entryRow(e EntryRow) {
 			} else if e.Archived {
 				@archiveButton(e.ID, true, e.Back)
 			} else {
-				@postButton("/articles/"+e.ID+"/save", i18n.T(ctx, "feeds.save"), "btn btn--outline", map[string]string{"next": e.Back})
+				<form method="post" action={ templ.SafeURL("/articles/" + e.ID + "/save") } class="inline-form">
+					<button class="text-btn" type="submit">
+						<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 4h12v16l-6-4-6 4z"></path></svg>
+						{ i18n.T(ctx, "feeds.save") }
+					</button>
+				</form>
 				@archiveButton(e.ID, false, e.Back)
 			}
 		</div>
@@ -210,7 +230,7 @@ templ entryRow(e EntryRow) {
 // has no feed.
 templ AddFeed(p Page, v AddFeedView) {
 	@Layout(p) {
-		<p class="feed-head__back"><a href="/feeds">{ i18n.T(ctx, "feeds.all") }</a></p>
+		@backLink("/feeds", i18n.T(ctx, "feeds.all"))
 		<form class="save" method="post" action="/feeds" novalidate>
 			<label class="visually-hidden" for="url">{ i18n.T(ctx, "feeds.add.label") }</label>
 			<input
@@ -244,7 +264,7 @@ templ AddFeed(p Page, v AddFeedView) {
 // last button posts the same fields to follow the site.
 templ Site(p Page, v SiteView) {
 	@Layout(p) {
-		<p class="feed-head__back"><a href="/feeds">{ i18n.T(ctx, "feeds.all") }</a></p>
+		@backLink("/feeds", i18n.T(ctx, "feeds.all"))
 		<form class="site" method="get" action="/feeds/site" novalidate>
 			<input type="hidden" name="title" value={ v.Form.Value("title") }/>
 			<div class="save">
@@ -283,7 +303,7 @@ templ Site(p Page, v SiteView) {
 			if v.Feed != "" {
 				<p class="site-feed">
 					<a href={ templ.URL(v.Feed) } rel="noreferrer">{ v.Feed }</a>
-					<button class="btn btn--outline" type="submit" form="follow-feed">{ i18n.T(ctx, "site.followFeed") }</button>
+					<button class="text-btn" type="submit" form="follow-feed">{ i18n.T(ctx, "site.followFeed") }</button>
 				</p>
 			}
 			if v.Form.Value("url") != "" {

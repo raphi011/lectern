@@ -298,6 +298,13 @@ func TestListViewsAndPaging(t *testing.T) {
 		if got, _, _ := article.List(ctx, sc, article.Unread, "", ""); got[0].ID == a {
 			t.Error("archived article still unread")
 		}
+		if n, err := article.CountUnread(ctx, sc); err != nil || n != article.PageSize+2 {
+			t.Errorf("CountUnread = %d, %v; want %d", n, err, article.PageSize+2)
+		}
+		other := db.ScopeFor(storetest.NewUser(t, db, "ben"))
+		if n, err := article.CountUnread(ctx, other); err != nil || n != 0 {
+			t.Errorf("ben's CountUnread = %d, %v", n, err)
+		}
 	})
 }
 

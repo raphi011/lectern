@@ -33,11 +33,19 @@ templ Library(p Page, v LibraryView) {
 			}
 		</form>
 		@notice(v.Form)
-		<nav class="filters" aria-label={ i18n.T(ctx, "library.filter") }>
-			@filterLink(libraryURL("unread", v.Tag), i18n.T(ctx, "library.view.unread"), v.View == "unread")
-			@filterLink(libraryURL("starred", v.Tag), i18n.T(ctx, "library.view.starred"), v.View == "starred")
-			@filterLink(libraryURL("archive", v.Tag), i18n.T(ctx, "library.view.archive"), v.View == "archive")
-		</nav>
+		<div class="toolbar">
+			<nav class="filters" aria-label={ i18n.T(ctx, "library.filter") }>
+				@filterLink(libraryURL("unread", v.Tag), i18n.T(ctx, "library.view.unread"), v.View == "unread")
+				@filterLink(libraryURL("starred", v.Tag), i18n.T(ctx, "library.view.starred"), v.View == "starred")
+				@filterLink(libraryURL("archive", v.Tag), i18n.T(ctx, "library.view.archive"), v.View == "archive")
+			</nav>
+			if v.View == "unread" && v.Tag == "" && len(v.Articles) > 0 {
+				<a class="text-btn text-btn--plain" href="/library/unread.epub" download aria-label={ i18n.T(ctx, "library.epub") } title={ i18n.T(ctx, "library.epub") }>
+					@downloadIcon()
+					<span class="text-btn__label">{ i18n.T(ctx, "library.epub.short") }</span>
+				</a>
+			}
+		</div>
 		if v.Tag != "" {
 			<p class="tag-filter">
 				{ i18n.T(ctx, "library.tagged", v.Tag) }
@@ -80,14 +88,9 @@ templ Library(p Page, v LibraryView) {
 					</li>
 				}
 			</ul>
-			if v.Next != "" || (v.View == "unread" && v.Tag == "") {
+			if v.Next != "" {
 				<p class="more">
-					if v.Next != "" {
-						<a class="btn btn--quiet" href={ templ.SafeURL(v.Next) }>{ i18n.T(ctx, "library.older") }</a>
-					}
-					if v.View == "unread" && v.Tag == "" {
-						<a class="btn btn--quiet" href="/library/unread.epub" download>{ i18n.T(ctx, "library.epub") }</a>
-					}
+					<a class="text-btn" href={ templ.SafeURL(v.Next) }>{ i18n.T(ctx, "library.older") }</a>
 				</p>
 			}
 		}
@@ -197,6 +200,10 @@ templ unarchiveIcon() {
 	<svg aria-hidden="true" class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"></path></svg>
 }
 
+templ downloadIcon() {
+	<svg aria-hidden="true" class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg>
+}
+
 templ archiveIcon() {
 	<svg aria-hidden="true" class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16v3H4zM6 10v9h12v-9M10 14h4"></path></svg>
 }
@@ -206,11 +213,13 @@ templ Reader(p Page, v ReaderView) {
 	@document(p) {
 		<div class="reader">
 			<header class="reader__bar">
-				<a class="reader__back" href="/library">
-					<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg>
-					{ i18n.T(ctx, "nav.library") }
-				</a>
+				@backLink("/library", i18n.T(ctx, "nav.library"))
 				<div class="reader__actions">
+					if v.Problem == "" {
+						<a class="icon-btn" href={ templ.SafeURL("/articles/" + v.ID + "/epub") } download aria-label={ i18n.T(ctx, "article.epub") } title={ i18n.T(ctx, "article.epub") }>
+							@downloadIcon()
+						</a>
+					}
 					@starButton(v.ID, v.Starred, "/articles/"+v.ID)
 					if v.Archived {
 						@archiveButton(v.ID, true, "/articles/"+v.ID)
@@ -258,9 +267,6 @@ templ Reader(p Page, v ReaderView) {
 						</form>
 					}
 					<a class="btn btn--quiet" href={ templ.URL(v.URL) } rel="noreferrer">{ i18n.T(ctx, "article.original") }</a>
-					if v.Problem == "" {
-						<a class="btn btn--quiet" href={ templ.SafeURL("/articles/" + v.ID + "/epub") } download>{ i18n.T(ctx, "article.epub") }</a>
-					}
 				</footer>
 			</main>
 		</div>

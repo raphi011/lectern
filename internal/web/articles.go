@@ -74,7 +74,15 @@ func (s *Server) renderLibrary(w http.ResponseWriter, r *http.Request, status in
 		}
 		v.Next = "/library?" + q.Encode()
 	}
+	unread, err := article.CountUnread(ctx, sc)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	p := s.page(r, i18n.T(ctx, "library.title"), ui.NavLibrary)
+	if unread > 0 {
+		p.Count = i18n.T(ctx, "library.unread", unread)
+	}
 	s.render(w, r, status, ui.Library(p, v))
 }
 

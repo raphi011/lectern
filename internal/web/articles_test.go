@@ -72,7 +72,7 @@ func TestSaveAndRead(t *testing.T) {
 			t.Errorf("unknown image = %d", status)
 		}
 
-		if status, _, body := b.get("/library"); status != http.StatusOK || !strings.Contains(body, `href="`+loc+`"`) {
+		if status, _, body := b.get("/library"); status != http.StatusOK || !strings.Contains(body, `href="`+loc+`"`) || !strings.Contains(body, "1 unread") {
 			t.Fatalf("library = %d\n%s", status, body)
 		}
 
@@ -84,7 +84,7 @@ func TestSaveAndRead(t *testing.T) {
 		if status, back, _ := b.post(loc+"/archive", url.Values{"on": {"1"}, "next": {"https://evil.example.com/"}}); status != http.StatusSeeOther || back != "/" {
 			t.Fatalf("archive with a foreign next = %d %q", status, back)
 		}
-		if _, _, body := b.get("/library"); strings.Contains(body, loc) {
+		if _, _, body := b.get("/library"); strings.Contains(body, loc) || strings.Contains(body, "unread</span>") {
 			t.Error("archived article still unread")
 		}
 		for _, view := range []string{"starred", "archive"} {

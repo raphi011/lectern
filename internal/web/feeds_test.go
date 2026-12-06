@@ -40,7 +40,7 @@ func TestFeeds(t *testing.T) {
 		blog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/atom+xml")
 			_, _ = io.WriteString(w, `<feed xmlns="http://www.w3.org/2005/Atom"><title>Bread blog</title>
-<entry><title>Slow bread</title><link href="`+site.URL+`/bread"/></entry>
+<entry><title>Slow bread</title><summary>Rises overnight.</summary><link href="`+site.URL+`/bread"/></entry>
 <entry><title>Quick rolls</title><link href="`+site.URL+`/rolls"/></entry></feed>`)
 		}))
 		t.Cleanup(blog.Close)
@@ -59,6 +59,10 @@ func TestFeeds(t *testing.T) {
 		saves := regexp.MustCompile(`action="(/articles/[0-9a-f-]{36})/save"`).FindAllStringSubmatch(body, -1)
 		if !strings.Contains(body, "Bread blog") || !strings.Contains(body, "Slow bread") || !strings.Contains(body, "2 left") || len(saves) != 2 {
 			t.Fatalf("feed page:\n%s", body)
+		}
+		// Entries show the feed's summary, under a heading per date.
+		if !strings.Contains(body, "Rises overnight.") || !strings.Contains(body, `class="entry-day__label">Today</h2>`) {
+			t.Errorf("feed page lacks the summary or the date heading:\n%s", body)
 		}
 		// Unfollow sits inside the settings form, so it must not be a form.
 		if !strings.Contains(body, `formaction="`+loc+`/delete"`) {
