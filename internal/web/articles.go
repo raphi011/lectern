@@ -26,6 +26,7 @@ func (s *Server) articleRoutes(r *router) {
 	r.read("/articles/{id}", s.user(s.readerPage))
 	r.write(http.MethodPost, "/articles/{id}/archive", s.user(s.archiveArticle))
 	r.write(http.MethodPost, "/articles/{id}/star", s.user(s.starArticle))
+	r.write(http.MethodPost, "/articles/{id}/position", s.user(s.setReadingPosition))
 	r.write(http.MethodPost, "/articles/{id}/refetch", s.user(s.refetchArticle))
 	r.write(http.MethodPost, "/articles/{id}/save", s.user(s.saveEntry))
 	r.read(article.ImagePath+"{name}", s.user(s.articleImage))
@@ -176,6 +177,7 @@ func (s *Server) renderReader(w http.ResponseWriter, r *http.Request, status int
 		Starred:  a.StarredAt != nil,
 		Archived: a.ArchivedAt != nil,
 		Problem:  fetchProblem(ctx, a),
+		Position: a.ReadingPosition,
 	}
 	if a.PublishedAt != nil {
 		v.Published = s.dateLabel(ctx, a.PublishedAt.Time)
@@ -233,6 +235,29 @@ func (s *Server) setFlag(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	seeOther(w, r, auth.SafeNext(r.PostFormValue("next")))
+}
+
+// setReadingPosition records how far the reader has scrolled. The reader's
+// script sends it as it scrolls; there is no page to go back to.
+func (s *Server) setReadingPosition(w http.ResponseWriter, r *http.Request) {
+	sc, id, ok := s.idRequest(w, r)
+	if !ok {
+		return
+	}
+	position, err := strconv.Atoi(r.PostFormValue("position"))
+	if err == nil {
+		err = article.SetReadingPosition(r.Context(), sc, id, position)
+	}
+	switch {
+	case errors.Is(err, article.ErrNotFound):
+		s.notFound(w, r)
+	case errors.Is(err, article.ErrBadPosition), errors.Is(err, strconv.ErrSyntax), errors.Is(err, strconv.ErrRange):
+		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+	case err != nil:
+		s.serverError(w, r, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (s *Server) refetchArticle(w http.ResponseWriter, r *http.Request) {

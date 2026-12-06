@@ -324,7 +324,7 @@ templ Reader(p Page, v ReaderView) {
 						@postButton("/articles/"+v.ID+"/refetch", i18n.T(ctx, "article.refetch"), "btn", nil)
 					</div>
 				} else {
-					<div class="prose">
+					<div class="prose" data-position={ strconv.Itoa(v.Position) } data-position-url={ "/articles/" + v.ID + "/position" }>
 						@markdown(v.Markdown)
 					</div>
 				}

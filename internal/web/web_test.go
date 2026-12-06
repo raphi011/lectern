@@ -295,6 +295,7 @@ func TestRoutes(t *testing.T) {
 		"GET /articles/{id}",
 		"POST /articles/{id}/archive",
 		"POST /articles/{id}/star",
+		"POST /articles/{id}/position",
 		"POST /articles/{id}/refetch",
 		"POST /articles/{id}/save",
 		"GET /img/{name}",
