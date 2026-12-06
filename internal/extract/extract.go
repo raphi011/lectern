@@ -205,10 +205,11 @@ var superscript = strings.NewReplacer("0", "⁰", "1", "¹", "2", "²", "3", "³
 
 // tidy removes what pages add around their text for their own display and
 // markdown would show as text: the links headings carry to themselves, the
-// line numbers beside code, line breaks in table cells (which make the
-// converter give up on the table), and the sup around a footnote number.
+// line numbers beside code, the markup highlighters put in code, line
+// breaks in table cells (which make the converter give up on the table),
+// and the sup around a footnote number.
 func tidy(root *html.Node) {
-	var anchors, gutters, breaks, sups []*html.Node
+	var anchors, gutters, code, breaks, sups []*html.Node
 	walk(root, func(n *html.Node) {
 		switch n.DataAtom {
 		case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
@@ -220,6 +221,8 @@ func tidy(root *html.Node) {
 		case atom.Pre:
 			if isGutter(n) {
 				gutters = append(gutters, n)
+			} else if ancestor(n, atom.Pre) == nil {
+				code = append(code, n)
 			}
 		case atom.Br:
 			if cell := ancestor(n, atom.Td, atom.Th); cell != nil && ancestor(n, atom.Pre) == nil {
@@ -254,6 +257,9 @@ func tidy(root *html.Node) {
 	for _, n := range gutters {
 		n.Parent.RemoveChild(n)
 	}
+	for _, n := range code {
+		flattenCode(n)
+	}
 	for _, n := range breaks {
 		n.Parent.InsertBefore(&html.Node{Type: html.TextNode, Data: " "}, n)
 		n.Parent.RemoveChild(n)
@@ -265,6 +271,60 @@ func tidy(root *html.Node) {
 			}
 		})
 	}
+}
+
+// flattenCode leaves only the text of pre's code in it, inside one code
+// element. Highlighters mark a line with a br or a block element, often
+// followed by a newline as well, which the converter would make two.
+func flattenCode(pre *html.Node) {
+	var b strings.Builder
+	breaks := 0 // line ends marked up, not yet written
+	var visit func(n *html.Node)
+	visit = func(n *html.Node) {
+		switch {
+		case n.Type == html.TextNode:
+			if breaks > 0 && (strings.HasPrefix(n.Data, "\n") || strings.HasPrefix(n.Data, "\r\n")) {
+				breaks--
+			}
+			b.WriteString(strings.Repeat("\n", breaks))
+			breaks = 0
+			b.WriteString(n.Data)
+			return
+		case n.DataAtom == atom.Br:
+			breaks++
+			return
+		}
+		// A block starts and ends a line unless the text already did.
+		block := isBlock(n)
+		lineOpen := func() bool { return breaks == 0 && b.Len() > 0 && !strings.HasSuffix(b.String(), "\n") }
+		if block && lineOpen() {
+			breaks = 1
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			visit(c)
+		}
+		if block && lineOpen() {
+			breaks = 1
+		}
+	}
+	for c := pre.FirstChild; c != nil; c = c.NextSibling {
+		visit(c)
+	}
+	for c := pre.FirstChild; c != nil; c = pre.FirstChild {
+		pre.RemoveChild(c)
+	}
+	code := &html.Node{Type: html.ElementNode, Data: "code", DataAtom: atom.Code}
+	code.AppendChild(&html.Node{Type: html.TextNode, Data: b.String()})
+	pre.AppendChild(code)
+}
+
+// isBlock reports whether n is an element that starts a line of its own.
+func isBlock(n *html.Node) bool {
+	switch n.DataAtom {
+	case atom.Div, atom.P, atom.Li, atom.Tr, atom.Table, atom.Ul, atom.Ol, atom.Section:
+		return true
+	}
+	return n.Type == html.ElementNode && strings.Contains(strings.ReplaceAll(attr(n, "style"), " ", ""), "display:block")
 }
 
 // isGutter reports whether a pre holds only the line numbers of the code

@@ -149,6 +149,10 @@ c</code></pre></td></tr></table>`, []string{"```go\na\nb\nc\n```"}, []string{"1\
 			[]string{"| Bad", "| `a_b` `c_d`"}, nil},
 		{"footnote marker", `<p>A claim<sup><a href="#fn1">12</a></sup> and x<sup>2</sup> and the 1<sup>st</sup>.</p>`, []string{"[¹²](#fn1)", "x²", "1st"}, nil},
 		{"heading in a heading", `<h1><div><h2 id="n"><a href="#n">#</a>Nested</h2></div></h1>`, []string{"Nested"}, []string{"](#n)"}},
+		{"break and newline in code", "<pre><code>a<br>\nb<br>\n<br>\nc</code></pre>", []string{"```\na\nb\n\nc\n```"}, nil},
+		{"line per div in code", "<pre><code><div>a</div>\n<div>b</div><div><br></div><div>c</div></code></pre>", []string{"```\na\nb\n\nc\n```"}, nil},
+		{"line per div ending in a newline", "<pre><div><div><span>a</span>\n</div></div><div><div><span>b</span>\n</div></div><div><div><span>c</span></div></div></pre>", []string{"```\na\nb\nc\n```"}, nil},
+		{"line per span in code", "<pre><code><span class=\"line\">a</span>\n<span class=\"line\">b</span></code></pre>", []string{"```\na\nb\n```"}, nil},
 		{"marker in code", `<pre>x<sup>2</sup> = 4</pre>`, []string{"x2 = 4"}, nil},
 		{"empty link", `<p>Before <a href="https://example.com/big.png"><svg></svg></a> after.</p>`, []string{"Before"}, []string{"big.png"}},
 	}
