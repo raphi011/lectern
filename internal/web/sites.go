@@ -91,6 +91,7 @@ func siteSteps(r *http.Request, pv feed.Preview) []ui.SiteStep {
 
 func (s *Server) renderSite(w http.ResponseWriter, r *http.Request, status int, v ui.SiteView) {
 	p := s.page(r, i18n.T(r.Context(), "site.title"), ui.NavFeeds)
+	p.Back, p.BackLabel = "/feeds", i18n.T(r.Context(), "feeds.all")
 	s.render(w, r, status, ui.Site(p, v))
 }
 

@@ -152,6 +152,7 @@ func (s *Server) addFeedPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) renderAddFeed(w http.ResponseWriter, r *http.Request, status int, f ui.Form) {
 	p := s.page(r, i18n.T(r.Context(), "feeds.add.title"), ui.NavFeeds)
+	p.Back, p.BackLabel = "/feeds", i18n.T(r.Context(), "feeds.all")
 	s.render(w, r, status, ui.AddFeed(p, ui.AddFeedView{Form: f}))
 }
 

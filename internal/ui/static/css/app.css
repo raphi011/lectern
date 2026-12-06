@@ -120,7 +120,9 @@ a:hover { text-decoration: underline; }
 }
 .back-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px; margin-left: -8px; color: var(--ink); font-weight: 500; }
 .back-link:hover { text-decoration: none; color: var(--accent); }
-.content > .back-link { margin-top: -12px; margin-bottom: 8px; }
+.content > .back-link { margin: -12px 0 4px -8px; }
+/* Text buttons in running text line up with it, not with their padding. */
+.section > p > .text-btn, .more > .text-btn { margin-left: -12px; }
 /* A toolbar: the views of a list, then its actions. */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 8px; }
 .toolbar .filters { margin: 0; }

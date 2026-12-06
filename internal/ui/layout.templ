@@ -31,6 +31,10 @@ type Page struct {
 	Wide bool
 	// Count is an already-translated count shown beside the title, or "".
 	Count string
+	// Back is the address of the page this one belongs to, shown above the
+	// title as a link named BackLabel; "" shows none.
+	Back      string
+	BackLabel string
 }
 
 func fontFaces() string {
@@ -104,6 +108,9 @@ templ Layout(p Page) {
 						class="content"
 					}
 				>
+					if p.Back != "" {
+						@backLink(p.Back, p.BackLabel)
+					}
 					<div class="page-head">
 						<h1 class="page-title">
 							{ p.Title }

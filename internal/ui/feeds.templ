@@ -230,7 +230,6 @@ templ entryRow(e EntryRow) {
 // has no feed.
 templ AddFeed(p Page, v AddFeedView) {
 	@Layout(p) {
-		@backLink("/feeds", i18n.T(ctx, "feeds.all"))
 		<form class="save" method="post" action="/feeds" novalidate>
 			<label class="visually-hidden" for="url">{ i18n.T(ctx, "feeds.add.label") }</label>
 			<input
@@ -264,7 +263,6 @@ templ AddFeed(p Page, v AddFeedView) {
 // last button posts the same fields to follow the site.
 templ Site(p Page, v SiteView) {
 	@Layout(p) {
-		@backLink("/feeds", i18n.T(ctx, "feeds.all"))
 		<form class="site" method="get" action="/feeds/site" novalidate>
 			<input type="hidden" name="title" value={ v.Form.Value("title") }/>
 			<div class="save">
