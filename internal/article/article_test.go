@@ -281,6 +281,13 @@ func TestListViewsAndPaging(t *testing.T) {
 		if rest[2].ID.String() != ids[0] {
 			t.Error("oldest article is not last")
 		}
+		small, next, err := article.ListN(ctx, sc, article.Unread, "", "", 2)
+		if err != nil || len(small) != 2 || next == "" {
+			t.Fatalf("page of 2: %d, %q, %v", len(small), next, err)
+		}
+		if after, _, _ := article.ListN(ctx, sc, article.Unread, "", next, 2); len(after) != 2 || after[0].ID != first[2].ID {
+			t.Error("page of 2 does not continue at the third article")
+		}
 
 		a := first[0].ID
 		if err := article.SetStarred(ctx, sc, a, true, time.Now()); err != nil {
