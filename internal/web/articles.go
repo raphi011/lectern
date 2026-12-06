@@ -224,11 +224,12 @@ func (s *Server) saveEntry(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	if _, err := s.articles.Save(ctx, sc, a.URL); err != nil {
+	saved, err := s.articles.Save(ctx, sc, a.URL)
+	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	seeOther(w, r, auth.SafeNext(r.PostFormValue("next")))
+	seeOther(w, r, "/articles/"+saved.String())
 }
 
 // idRequest returns the user's scope and the id in the path,

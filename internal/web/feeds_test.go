@@ -70,9 +70,12 @@ func TestFeeds(t *testing.T) {
 			t.Errorf("all feeds page:\n%s", body)
 		}
 
-		// Saving an entry fetches it and takes it off the list of open ones.
-		if status, back, _ := b.post(entry, url.Values{"next": {loc + "#x"}}); status != http.StatusSeeOther || back != loc+"#x" {
-			t.Fatalf("save entry = %d %q", status, back)
+		// Saving an entry fetches it, opens it to read and takes it off the
+		// list of open ones.
+		if status, read, _ := b.post(entry, nil); status != http.StatusSeeOther || read != strings.TrimSuffix(entry, "/save") {
+			t.Fatalf("save entry = %d %q", status, read)
+		} else if _, _, body := b.get(read); !strings.Contains(body, "Slow bread") {
+			t.Errorf("saved entry does not open in the reader:\n%s", body)
 		}
 		if _, _, body := b.get(loc); strings.Contains(body, "Slow bread") || !strings.Contains(body, "1 left") {
 			t.Errorf("saved entry still open:\n%s", body)
