@@ -10,6 +10,7 @@ const (
 	NavLibrary
 	NavFeeds
 	NavSearch
+	NavTags
 	NavAccount
 )
 
@@ -95,6 +96,12 @@ templ Layout(p Page) {
 					@navLink("/search", i18n.T(ctx, "nav.search"), p.Active == NavSearch) {
 						<svg aria-hidden="true" class="nav__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
 					}
+					// The phone bar keeps four entries; there the library links to tags.
+					<div class="nav__wide">
+						@navLink("/tags", i18n.T(ctx, "nav.tags"), p.Active == NavTags) {
+							@tagIcon("nav__icon")
+						}
+					</div>
 				</div>
 				if p.User != nil {
 					<div class="nav__foot">
@@ -286,4 +293,8 @@ templ Capture(p Page, v CaptureView) {
 		</form>
 		<script type="module" src={ Asset("js/capture.js") }></script>
 	}
+}
+
+templ tagIcon(class string) {
+	<svg aria-hidden="true" class={ class } width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1 1 0 0 1 0 1.4l-7.3 7.3a1 1 0 0 1-1.4 0z"></path><circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none"></circle></svg>
 }

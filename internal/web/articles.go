@@ -138,11 +138,16 @@ func (s *Server) saveArticle(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) readerPage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
 	sc, id, ok := s.idRequest(w, r)
 	if !ok {
 		return
 	}
+	s.renderReader(w, r, http.StatusOK, sc, id, ui.Form{})
+}
+
+// renderReader shows an article; f is the add-tags form.
+func (s *Server) renderReader(w http.ResponseWriter, r *http.Request, status int, sc store.Scoped, id uuid.UUID, f ui.Form) {
+	ctx := r.Context()
 	a, err := article.Get(ctx, sc, id)
 	if errors.Is(err, article.ErrNotFound) {
 		s.notFound(w, r)
@@ -158,6 +163,7 @@ func (s *Server) readerPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := ui.ReaderView{
+		Form:     f,
 		Tags:     tags,
 		ID:       a.ID.String(),
 		URL:      a.URL,
@@ -174,7 +180,7 @@ func (s *Server) readerPage(w http.ResponseWriter, r *http.Request) {
 	if a.PublishedAt != nil {
 		v.Published = s.dateLabel(ctx, a.PublishedAt.Time)
 	}
-	s.render(w, r, http.StatusOK, ui.Reader(ui.Page{Title: a.Title, Theme: s.page(r, "", ui.NavNone).Theme}, v))
+	s.render(w, r, status, ui.Reader(ui.Page{Title: a.Title, Theme: s.page(r, "", ui.NavNone).Theme}, v))
 }
 
 // fetchProblem explains why an article has no text, or returns "".

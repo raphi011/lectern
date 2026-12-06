@@ -195,5 +195,20 @@
   "search.submit": "Suchen",
   "search.none": "Nichts gefunden für „%s“.",
   "search.more": "Weitere Treffer",
-  "capture.mcp.lead": "KI-Agenten erreichen deine Bibliothek per MCP (Streamable HTTP), mit einem Token von unten als Bearer-Anmeldung."
+  "capture.mcp.lead": "KI-Agenten erreichen deine Bibliothek per MCP (Streamable HTTP), mit einem Token von unten als Bearer-Anmeldung.",
+  "nav.tags": "Tags",
+  "tags.title": "Tags",
+  "tags.empty": "Noch keine Tags. Vergib Tags im Leser oder gib einem Feed Tags für die Einträge, die er speichert.",
+  "tags.count": "%d gespeichert",
+  "tags.edit": "Umbenennen oder löschen",
+  "tags.name": "Name",
+  "tags.rename": "Umbenennen",
+  "tags.delete": "Tag löschen",
+  "tags.hint": "Benennst du in einen bestehenden Tag um, werden beide zusammengeführt. Löschen entfernt den Tag von allen Artikeln und Feeds; die Artikel bleiben.",
+  "tags.error.name": "Gib einen Namen ohne Kommas mit weniger als 64 Zeichen ein.",
+  "article.tags.add": "Tag hinzufügen",
+  "article.tags.label": "Neue Tags",
+  "article.tags.hint": "Mehrere Tags mit Kommas trennen.",
+  "article.tags.submit": "Hinzufügen",
+  "article.tags.remove": "Tag %s entfernen"
 }
