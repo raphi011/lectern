@@ -323,6 +323,7 @@ func (s *Server) routes(r *router) {
 	// App.
 	r.read("/{$}", s.user(http.RedirectHandler("/library", http.StatusFound).ServeHTTP))
 	s.articleRoutes(r)
+	s.tagRoutes(r)
 	s.feedRoutes(r)
 	s.exportRoutes(r)
 	s.captureRoutes(r)

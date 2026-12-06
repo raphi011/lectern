@@ -195,5 +195,20 @@
   "search.submit": "Search",
   "search.none": "Nothing found for “%s”.",
   "search.more": "More results",
-  "capture.mcp.lead": "AI agents reach your library over MCP (streamable HTTP), with a token below as Bearer credential."
+  "capture.mcp.lead": "AI agents reach your library over MCP (streamable HTTP), with a token below as Bearer credential.",
+  "nav.tags": "Tags",
+  "tags.title": "Tags",
+  "tags.empty": "No tags yet. Tag an article in the reader, or give a feed tags for the entries it saves.",
+  "tags.count": "%d saved",
+  "tags.edit": "Rename or delete",
+  "tags.name": "Name",
+  "tags.rename": "Rename",
+  "tags.delete": "Delete tag",
+  "tags.hint": "Renaming to a tag that exists merges the two. Deleting takes the tag off every article and feed; the articles stay.",
+  "tags.error.name": "Enter one name, under 64 characters, without commas.",
+  "article.tags.add": "Add tag",
+  "article.tags.label": "Tags to add",
+  "article.tags.hint": "Separate tags with commas.",
+  "article.tags.submit": "Add",
+  "article.tags.remove": "Remove tag %s"
 }

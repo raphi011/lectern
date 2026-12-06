@@ -63,6 +63,16 @@ type ReaderView struct {
 	// Problem is the translated reason the article has no text, or "".
 	Problem string
 	Tags    []string
+	// Form is the add-tags form, with its field "tags".
+	Form Form
+}
+
+// TagRow is one tag on the tags page. Form is its rename form, with field
+// "to".
+type TagRow struct {
+	Name  string
+	Count int
+	Form  Form
 }
 
 // md renders article markdown. Raw HTML in it is dropped and dangerous
