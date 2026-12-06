@@ -53,6 +53,11 @@ const listColumns = `id, url, title, site, author, published_at, excerpt, '' AS 
 // page, "" for the first. next is the cursor of the following page, "" on
 // the last one.
 func List(ctx context.Context, sc store.Scoped, v View, tag, after string) (articles []Article, next string, err error) {
+	return ListN(ctx, sc, v, tag, after, PageSize)
+}
+
+// ListN is List with pages of limit articles.
+func ListN(ctx context.Context, sc store.Scoped, v View, tag, after string, limit int) (articles []Article, next string, err error) {
 	filter, column := v.query()
 	q := `SELECT ` + listColumns + ` FROM articles WHERE user_id = ? AND ` + filter
 	args := []any{sc.UserID()}
@@ -66,13 +71,13 @@ func List(ctx context.Context, sc store.Scoped, v View, tag, after string) (arti
 		args = append(args, at, at, id)
 	}
 	q += ` ORDER BY ` + column + ` DESC, id DESC LIMIT ?`
-	args = append(args, PageSize+1)
+	args = append(args, limit+1)
 	if err := sc.Read().Select(ctx, &articles, q, args...); err != nil {
 		return nil, "", fmt.Errorf("article: list: %w", err)
 	}
-	if len(articles) > PageSize {
-		articles = articles[:PageSize]
-		last := articles[PageSize-1]
+	if len(articles) > limit {
+		articles = articles[:limit]
+		last := articles[limit-1]
 		next = cursor(v, last)
 	}
 	return articles, next, nil

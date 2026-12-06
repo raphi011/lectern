@@ -29,6 +29,11 @@ const opdsPath = "/opds"
 // write timeout.
 const epubWriteTimeout = 30 * time.Minute
 
+// opdsPageSize is how many books an acquisition feed lists. E-ink readers hold
+// a whole feed in memory next to the TLS session: at 50 entries an ESP32
+// reader (about 100 KB of heap) ran out mid-transfer and reported a parse error.
+const opdsPageSize = 20
+
 // OPDS 1.2 feed types.
 const (
 	navigationType  = "application/atom+xml;profile=opds-catalog;kind=navigation"
@@ -356,7 +361,7 @@ func (s *Server) opdsList(w http.ResponseWriter, r *http.Request, path, title st
 		s.serverError(w, r, err)
 		return
 	}
-	articles, next, err := article.List(ctx, sc, view, tag, r.URL.Query().Get("after"))
+	articles, next, err := article.ListN(ctx, sc, view, tag, r.URL.Query().Get("after"), opdsPageSize)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
