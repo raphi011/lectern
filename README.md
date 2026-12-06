@@ -2,8 +2,6 @@
 
 Self-hosted read-later and feed reader: save links, follow feeds, read them as clean text. One Go binary, SQLite or Postgres, server-rendered pages that work without JavaScript, English and German.
 
-**Status: early.** Accounts, single sign-on and the empty library exist. Saving and reading articles comes next; see the build order in [AGENTS.md](AGENTS.md).
-
 ## Run
 
 From source, with [mise](https://mise.jdx.dev) providing the pinned Go:
