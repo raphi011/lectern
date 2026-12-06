@@ -107,6 +107,7 @@
   "feed.error.unreachable": "That address couldn't be fetched. Check it and try again.",
   "feed.error.none": "No RSS or Atom feed was found at that address.",
   "feed.error.tags": "Keep each tag under 64 characters.",
+  "article.error.tags": "Keep each tag under 64 characters.",
   "import.submit": "Import",
   "import.instapaper.lead": "Upload the CSV export from Instapaper's settings. Folders become tags, the archive stays archived, and every link is fetched again in the background.",
   "import.instapaper.file": "Instapaper CSV file",
@@ -186,5 +187,13 @@
   "article.image": "Image",
   "article.image.open": "Open image full screen",
   "article.image.close": "Close",
-  "article.image.link": "Open link"
+  "article.image.link": "Open link",
+  "nav.search": "Search",
+  "search.title": "Search",
+  "search.label": "Words to find",
+  "search.placeholder": "Search saved articles",
+  "search.submit": "Search",
+  "search.none": "Nothing found for “%s”.",
+  "search.more": "More results",
+  "capture.mcp.lead": "AI agents reach your library over MCP (streamable HTTP), with a token below as Bearer credential."
 }

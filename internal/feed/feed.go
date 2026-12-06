@@ -57,7 +57,7 @@ type Feed struct {
 	TitleSel    string             `db:"title_selector"`
 	DateSel     string             `db:"date_selector"`
 	// Open is how many of its entries are neither saved nor archived; set
-	// by List only.
+	// by Get and List only.
 	Open int `db:"open"`
 }
 
@@ -78,8 +78,14 @@ func (f Feed) Tags() []string {
 	return names
 }
 
-const columns = `id, kind, url, title, site_url, save_all, default_tags, link_selector, title_selector, date_selector,
-	etag, last_modified, fetch_error, error_count, last_fetched_at, 0 AS open`
+const (
+	baseColumns = `id, kind, url, title, site_url, save_all, default_tags, link_selector, title_selector, date_selector,
+	etag, last_modified, fetch_error, error_count, last_fetched_at`
+	columns = baseColumns + `, 0 AS open`
+	// openColumns also counts the open entries (Feed.Open).
+	openColumns = baseColumns + `, (SELECT count(*) FROM articles a WHERE a.user_id = feeds.user_id AND a.feed_id = feeds.id
+		AND a.saved_at IS NULL AND a.archived_at IS NULL) AS open`
+)
 
 // Service follows feeds.
 type Service struct {
@@ -286,7 +292,7 @@ func (s *Service) saveAll(ctx context.Context, sc store.Scoped, f Feed, added ma
 // Get returns one of the user's feeds.
 func Get(ctx context.Context, sc store.Scoped, id uuid.UUID) (Feed, error) {
 	var f Feed
-	err := sc.Read().Get(ctx, &f, `SELECT `+columns+` FROM feeds WHERE user_id = ? AND id = ?`, sc.UserID(), id)
+	err := sc.Read().Get(ctx, &f, `SELECT `+openColumns+` FROM feeds WHERE user_id = ? AND id = ?`, sc.UserID(), id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Feed{}, ErrNotFound
 	}
@@ -300,10 +306,7 @@ func Get(ctx context.Context, sc store.Scoped, id uuid.UUID) (Feed, error) {
 // are open (article.FeedEntry.Open).
 func List(ctx context.Context, sc store.Scoped) ([]Feed, error) {
 	var out []Feed
-	if err := sc.Read().Select(ctx, &out, `SELECT id, kind, url, title, site_url, save_all, default_tags, link_selector,
-			title_selector, date_selector, etag, last_modified, fetch_error, error_count, last_fetched_at,
-			(SELECT count(*) FROM articles a WHERE a.user_id = feeds.user_id AND a.feed_id = feeds.id
-				AND a.saved_at IS NULL AND a.archived_at IS NULL) AS open
+	if err := sc.Read().Select(ctx, &out, `SELECT `+openColumns+`
 		FROM feeds WHERE user_id = ? ORDER BY lower(title), id`, sc.UserID()); err != nil {
 		return nil, fmt.Errorf("feed: list: %w", err)
 	}

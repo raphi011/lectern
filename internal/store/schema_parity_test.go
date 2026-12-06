@@ -66,8 +66,11 @@ func describe(t *testing.T, db *store.DB) []string {
 	var err error
 	switch db.Dialect() {
 	case store.SQLite:
-		err = q.Select(ctx, &tables, `SELECT name FROM sqlite_schema
-			WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'goose_db_version' ORDER BY name`)
+		// Ordinary tables only: the FTS5 search index (a virtual table and
+		// its shadow tables) is SQLite's counterpart of a Postgres index.
+		err = q.Select(ctx, &tables, `SELECT name FROM pragma_table_list
+			WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND name <> 'goose_db_version'
+			ORDER BY name`)
 	case store.Postgres:
 		err = q.Select(ctx, &tables, `SELECT table_name FROM information_schema.tables
 			WHERE table_schema = current_schema() AND table_type = 'BASE TABLE' AND table_name <> 'goose_db_version'

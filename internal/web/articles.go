@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,6 +21,7 @@ import (
 
 func (s *Server) articleRoutes(r *router) {
 	r.read("/library", s.user(s.libraryPage))
+	r.read("/search", s.user(s.searchPage))
 	r.write(http.MethodPost, "/articles", s.user(s.saveArticle))
 	r.read("/articles/{id}", s.user(s.readerPage))
 	r.write(http.MethodPost, "/articles/{id}/archive", s.user(s.archiveArticle))
@@ -50,20 +52,7 @@ func (s *Server) renderLibrary(w http.ResponseWriter, r *http.Request, status in
 		s.serverError(w, r, err)
 		return
 	}
-	v := ui.LibraryView{Form: f, View: string(view), Tag: tag}
-	for _, a := range articles {
-		v.Articles = append(v.Articles, ui.ArticleRow{
-			ID:       a.ID.String(),
-			Title:    a.Title,
-			Site:     a.Site,
-			Minutes:  a.Minutes(),
-			Saved:    s.dateLabel(ctx, savedAt(a)),
-			Starred:  a.StarredAt != nil,
-			Archived: a.ArchivedAt != nil,
-			Failed:   a.FetchStatus == article.Failed,
-			Pending:  a.FetchStatus == article.Pending,
-		})
-	}
+	v := ui.LibraryView{Form: f, View: string(view), Tag: tag, Articles: s.articleRows(ctx, articles)}
 	if next != "" {
 		q := url.Values{"after": {next}}
 		if view != article.Unread {
@@ -84,6 +73,48 @@ func (s *Server) renderLibrary(w http.ResponseWriter, r *http.Request, status in
 		p.Count = i18n.T(ctx, "library.unread", unread)
 	}
 	s.render(w, r, status, ui.Library(p, v))
+}
+
+func (s *Server) articleRows(ctx context.Context, articles []article.Article) []ui.ArticleRow {
+	rows := make([]ui.ArticleRow, 0, len(articles))
+	for _, a := range articles {
+		rows = append(rows, ui.ArticleRow{
+			ID:       a.ID.String(),
+			Title:    a.Title,
+			Site:     a.Site,
+			Minutes:  a.Minutes(),
+			Saved:    s.dateLabel(ctx, savedAt(a)),
+			Starred:  a.StarredAt != nil,
+			Archived: a.ArchivedAt != nil,
+			Failed:   a.FetchStatus == article.Failed,
+			Pending:  a.FetchStatus == article.Pending,
+		})
+	}
+	return rows
+}
+
+func (s *Server) searchPage(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	v := ui.SearchView{Query: strings.TrimSpace(q.Get("q"))}
+	if v.Query != "" {
+		sc, err := s.db.Scope(ctx)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		articles, next, err := article.Search(ctx, sc, v.Query, q.Get("after"))
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		v.Articles = s.articleRows(ctx, articles)
+		if next != "" {
+			v.Next = "/search?" + url.Values{"q": {v.Query}, "after": {next}}.Encode()
+		}
+	}
+	p := s.page(r, i18n.T(ctx, "search.title"), ui.NavSearch)
+	s.render(w, r, http.StatusOK, ui.Search(p, v))
 }
 
 func (s *Server) saveArticle(w http.ResponseWriter, r *http.Request) {

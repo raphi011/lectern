@@ -290,6 +290,7 @@ func TestRoutes(t *testing.T) {
 		"GET /auth/oidc/callback",
 		"GET /{$}",
 		"GET /library",
+		"GET /search",
 		"POST /articles",
 		"GET /articles/{id}",
 		"POST /articles/{id}/archive",
@@ -324,6 +325,9 @@ func TestRoutes(t *testing.T) {
 		"GET /save",
 		"POST /save",
 		"POST /api/articles",
+		"POST /mcp",
+		"GET /mcp",
+		"DELETE /mcp",
 		"GET /account",
 	}
 	if !slices.Equal(r.patterns, want) {

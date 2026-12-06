@@ -21,6 +21,15 @@ type LibraryView struct {
 	Next string
 }
 
+// SearchView is the search page: the query and what it found.
+type SearchView struct {
+	// Query is the search as typed, "" before the first search.
+	Query    string
+	Articles []ArticleRow
+	// Next is the link to the following page of results, or "".
+	Next string
+}
+
 // ArticleRow is one article in a list.
 type ArticleRow struct {
 	ID      string

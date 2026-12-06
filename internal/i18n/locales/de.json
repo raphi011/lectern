@@ -107,6 +107,7 @@
   "feed.error.unreachable": "Die Adresse konnte nicht abgerufen werden. Prüfe sie und versuche es noch einmal.",
   "feed.error.none": "Unter dieser Adresse wurde kein RSS- oder Atom-Feed gefunden.",
   "feed.error.tags": "Jeder Tag darf höchstens 64 Zeichen haben.",
+  "article.error.tags": "Jeder Tag darf höchstens 64 Zeichen haben.",
   "import.submit": "Importieren",
   "import.instapaper.lead": "Lade den CSV-Export aus den Instapaper-Einstellungen hoch. Ordner werden zu Tags, das Archiv bleibt archiviert, und jeder Link wird im Hintergrund neu abgerufen.",
   "import.instapaper.file": "Instapaper-CSV-Datei",
@@ -186,5 +187,13 @@
   "article.image": "Bild",
   "article.image.open": "Bild im Vollbild öffnen",
   "article.image.close": "Schließen",
-  "article.image.link": "Link öffnen"
+  "article.image.link": "Link öffnen",
+  "nav.search": "Suche",
+  "search.title": "Suche",
+  "search.label": "Gesuchte Wörter",
+  "search.placeholder": "Gespeicherte Artikel durchsuchen",
+  "search.submit": "Suchen",
+  "search.none": "Nichts gefunden für „%s“.",
+  "search.more": "Weitere Treffer",
+  "capture.mcp.lead": "KI-Agenten erreichen deine Bibliothek per MCP (Streamable HTTP), mit einem Token von unten als Bearer-Anmeldung."
 }

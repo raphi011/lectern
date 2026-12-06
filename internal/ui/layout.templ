@@ -9,6 +9,7 @@ const (
 	NavNone NavItem = iota
 	NavLibrary
 	NavFeeds
+	NavSearch
 	NavAccount
 )
 
@@ -90,6 +91,9 @@ templ Layout(p Page) {
 					}
 					@navLink("/feeds", i18n.T(ctx, "nav.feeds"), p.Active == NavFeeds) {
 						<svg aria-hidden="true" class="nav__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"></path><circle cx="6" cy="18" r="1.4" fill="currentColor"></circle></svg>
+					}
+					@navLink("/search", i18n.T(ctx, "nav.search"), p.Active == NavSearch) {
+						<svg aria-hidden="true" class="nav__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
 					}
 				</div>
 				if p.User != nil {
@@ -190,6 +194,8 @@ templ Account(p Page, v AccountView) {
 				<p class="section__lead">{ i18n.T(ctx, "capture.share.lead") }</p>
 				<p class="section__lead">{ i18n.T(ctx, "capture.api.lead") }</p>
 				<p><code>POST { v.APIURL }</code></p>
+				<p class="section__lead">{ i18n.T(ctx, "capture.mcp.lead") }</p>
+				<p><code>{ v.MCPURL }</code></p>
 			</section>
 		}
 		<section class="section" id="tokens" aria-labelledby="tokens-title">

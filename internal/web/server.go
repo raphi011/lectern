@@ -264,11 +264,11 @@ func isInfra(path string) bool {
 
 // skipSession applies the session middleware mw to every request except
 // infrastructure paths, so asset and probe requests don't query the session
-// table.
+// table, and the MCP endpoint, which takes only API tokens.
 func skipSession(mw func(http.Handler) http.Handler, next http.Handler) http.Handler {
 	wrapped := mw(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isInfra(r.URL.Path) {
+		if isInfra(r.URL.Path) || r.URL.Path == mcpPath {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -326,6 +326,7 @@ func (s *Server) routes(r *router) {
 	s.feedRoutes(r)
 	s.exportRoutes(r)
 	s.captureRoutes(r)
+	s.mcpRoutes(r)
 	r.read("/account", s.user(s.accountPage))
 
 	r.fallback(http.HandlerFunc(s.notFound))

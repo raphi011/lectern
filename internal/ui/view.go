@@ -51,9 +51,11 @@ type AccountView struct {
 	// NewToken is a token just made, shown this once, or "".
 	NewToken string
 	// Bookmarklet is the javascript: link that saves the page it runs on,
-	// and APIURL the REST endpoint for saving; both "" without a base URL.
+	// APIURL the REST endpoint for saving and MCPURL the MCP endpoint; all
+	// "" without a base URL.
 	Bookmarklet string
 	APIURL      string
+	MCPURL      string
 }
 
 // CaptureView is the page that saves a shared link, or the page the
