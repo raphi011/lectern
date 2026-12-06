@@ -272,6 +272,12 @@ a:hover { text-decoration: underline; }
 .reader__problem { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; margin-top: 28px; }
 .reader__foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--line); }
 .reader__foot .btn:hover { text-decoration: none; }
+/* A question before an action that cannot be undone, as a popover. Where
+   popovers are unknown it shows in place and works the same. */
+.confirm { max-width: min(360px, calc(100vw - 32px)); padding: 24px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--raised); color: var(--ink); }
+.confirm::backdrop { background: rgb(0 0 0 / 0.4); }
+.confirm p { margin: 0; }
+.confirm__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .prose { margin-top: 24px; font: 18px/1.6 var(--font-read); overflow-wrap: break-word; }
 .prose > * { margin: 0 0 1em; }
 .prose h1, .prose h2, .prose h3, .prose h4 { margin: 1.4em 0 0.5em; line-height: 1.25; }

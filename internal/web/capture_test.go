@@ -71,7 +71,7 @@ func TestCapturePage(t *testing.T) {
 		if status != http.StatusSeeOther || !articlePath.MatchString(loc) {
 			t.Fatalf("save sent page = %d %q", status, loc)
 		}
-		if _, _, body := b.get(loc); !strings.Contains(body, "Behind a wall") || !strings.Contains(body, "its own browser") {
+		if _, _, body := b.open(loc); !strings.Contains(body, "Behind a wall") || !strings.Contains(body, "its own browser") {
 			t.Fatalf("reader:\n%s", body)
 		}
 

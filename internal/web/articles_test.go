@@ -56,7 +56,15 @@ func TestSaveAndRead(t *testing.T) {
 		if status != http.StatusSeeOther || !articlePath.MatchString(loc) {
 			t.Fatalf("save = %d %q", status, loc)
 		}
-		status, _, body := b.get(loc)
+		status, _, body := b.open(loc)
+		page := b.last.Request.URL.Path
+		if !regexp.MustCompile(`^/articles/slow-bread-[0-9a-f]{12}$`).MatchString(page) || !strings.HasSuffix(loc, page[len(page)-12:]) {
+			t.Errorf("reader address = %q for %q", page, loc)
+		}
+		// Only the id at the end counts, so an old title still leads there.
+		if status, to, _ := b.get("/articles/old-title-" + page[len(page)-12:]); status != http.StatusSeeOther || to != page {
+			t.Errorf("stale slug = %d %q, want a redirect to %q", status, to, page)
+		}
 		if status != http.StatusOK || !strings.Contains(body, "Slow bread") || !strings.Contains(body, "rises overnight") {
 			t.Fatalf("reader = %d\n%s", status, body)
 		}
@@ -72,8 +80,13 @@ func TestSaveAndRead(t *testing.T) {
 			t.Errorf("unknown image = %d", status)
 		}
 
-		if status, _, body := b.get("/library"); status != http.StatusOK || !strings.Contains(body, `href="`+loc+`"`) || !strings.Contains(body, "1 unread") {
+		if status, _, body := b.get("/library"); status != http.StatusOK || !strings.Contains(body, `href="`+page+`"`) || !strings.Contains(body, "1 unread") {
 			t.Fatalf("library = %d\n%s", status, body)
+		}
+
+		// Before a search, the search page lists what was opened last.
+		if _, _, body := b.get("/search"); !strings.Contains(body, "Recently opened") || !strings.Contains(body, `href="`+page+`"`) {
+			t.Errorf("search page lacks the opened article:\n%s", body)
 		}
 
 		// The reader opens again where the user stopped.
@@ -85,7 +98,7 @@ func TestSaveAndRead(t *testing.T) {
 		if status, _, _ := b.post(loc+"/position", url.Values{"position": {"4200"}}); status != http.StatusNoContent {
 			t.Fatalf("position = %d", status)
 		}
-		if _, _, body := b.get(loc); !strings.Contains(body, `data-position="4200"`) {
+		if _, _, body := b.open(loc); !strings.Contains(body, `data-position="4200"`) {
 			t.Errorf("reader misses the saved position:\n%s", body)
 		}
 
@@ -108,7 +121,7 @@ func TestSaveAndRead(t *testing.T) {
 
 		// A failed fetch shows why, with a retry button.
 		_, gone, _ := b.post("/articles", url.Values{"url": {site.URL + "/gone"}})
-		if _, _, body := b.get(gone); !strings.Contains(body, "answered with an error") || !strings.Contains(body, `action="`+gone+`/refetch"`) {
+		if _, _, body := b.open(gone); !strings.Contains(body, "answered with an error") || !strings.Contains(body, `action="`+gone+`/refetch"`) {
 			t.Errorf("failed article page:\n%s", body)
 		}
 		if status, back, _ := b.post(gone+"/refetch", nil); status != http.StatusSeeOther || back != gone {

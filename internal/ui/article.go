@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"io"
+	"net/url"
 
 	"github.com/a-h/templ"
 	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
@@ -30,11 +31,15 @@ type SearchView struct {
 	Articles []ArticleRow
 	// Next is the link to the following page of results, or "".
 	Next string
+	// Recent is the articles opened last, shown before the first search.
+	Recent []ArticleRow
 }
 
 // ArticleRow is one article in a list.
 type ArticleRow struct {
-	ID      string
+	ID string
+	// Path is the address of its reader page.
+	Path    string
 	Title   string
 	Site    string
 	Minutes int
@@ -50,7 +55,9 @@ type ArticleRow struct {
 
 // ReaderView is one article.
 type ReaderView struct {
-	ID      string
+	ID string
+	// Path is the address of this page.
+	Path    string
 	URL     string
 	Title   string
 	Site    string
@@ -109,16 +116,31 @@ type FeedsView struct {
 	// Feed is the feed shown, or nil for all of them.
 	Feed    *FeedDetail
 	Entries []EntryRow
+	// Next is the link to the following page of entries, or "".
+	Next string
 }
 
-// URL is the address of the page shown, with all set as given.
+// URL is the address of the first page of the list shown, with all set as
+// given.
 func (v FeedsView) URL(all bool) string {
+	return v.PageURL(all, "")
+}
+
+// PageURL is URL for the page after the cursor after.
+func (v FeedsView) PageURL(all bool, after string) string {
 	u := "/feeds"
 	if v.Feed != nil {
 		u += "/" + v.Feed.ID
 	}
+	q := url.Values{}
 	if all {
-		u += "?all=1"
+		q.Set("all", "1")
+	}
+	if after != "" {
+		q.Set("after", after)
+	}
+	if len(q) > 0 {
+		u += "?" + q.Encode()
 	}
 	return u
 }
@@ -230,7 +252,9 @@ type SiteStep struct {
 
 // EntryRow is one entry of a feed.
 type EntryRow struct {
-	ID    string
+	ID string
+	// Path is the address of its reader page.
+	Path  string
 	Title string
 	URL   string
 	// When is the already-formatted date it was published or found.

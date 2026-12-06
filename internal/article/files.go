@@ -25,6 +25,9 @@ const ImagePath = "/img/"
 // imageName is a stored image's file name: its SHA-256 and extension.
 var imageName = regexp.MustCompile(`^[0-9a-f]{64}\.(jpg|png|gif|webp|avif|svg)$`)
 
+// imageRef finds the stored images an article's markdown shows.
+var imageRef = regexp.MustCompile(regexp.QuoteMeta(ImagePath) + `[0-9a-f]{64}\.(?:jpg|png|gif|webp|avif|svg)`)
+
 // files keeps what an article stores besides its row, per user:
 //
 //	<dir>/<user>/html/<article>.html.gz  the fetched page, gzip-compressed
@@ -44,6 +47,24 @@ func (f files) writeHTML(user, id uuid.UUID, page []byte) error {
 		}
 		return gz.Close()
 	})
+}
+
+// removeHTML deletes the stored page of an article, if it has one.
+func (f files) removeHTML(user, id uuid.UUID) error {
+	err := os.Remove(filepath.Join(f.userDir(user, "html"), id.String()+".html.gz"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// removeImage deletes a stored image, if it is there.
+func (f files) removeImage(user uuid.UUID, name string) error {
+	err := os.Remove(filepath.Join(f.userDir(user, "img"), name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // readHTML returns the stored page of an article, os.ErrNotExist when it

@@ -110,6 +110,9 @@ templ Search(p Page, v SearchView) {
 					</p>
 				}
 			}
+		} else if len(v.Recent) > 0 {
+			<h2 class="entry-day__label">{ i18n.T(ctx, "search.recent") }</h2>
+			@articleList(v.Recent, "/search")
 		}
 	}
 }
@@ -126,7 +129,7 @@ templ articleList(rows []ArticleRow, back string) {
 		for _, a := range rows {
 			<li class="article-row">
 				<div class="article-row__main">
-					<a class="article-row__title" href={ templ.SafeURL("/articles/" + a.ID) }>{ a.Title }</a>
+					<a class="article-row__title" href={ templ.SafeURL(a.Path) }>{ a.Title }</a>
 					<div class="meta">
 						<span>{ a.Site }</span>
 						if a.Failed {
@@ -271,9 +274,9 @@ templ Reader(p Page, v ReaderView) {
 							@downloadIcon()
 						</a>
 					}
-					@starButton(v.ID, v.Starred, "/articles/"+v.ID)
+					@starButton(v.ID, v.Starred, v.Path)
 					if v.Archived {
-						@archiveButton(v.ID, true, "/articles/"+v.ID)
+						@archiveButton(v.ID, true, v.Path)
 					} else {
 						@archiveButton(v.ID, false, "/library")
 					}
@@ -337,6 +340,14 @@ templ Reader(p Page, v ReaderView) {
 						</form>
 					}
 					<a class="btn btn--quiet" href={ templ.URL(v.URL) } rel="noreferrer">{ i18n.T(ctx, "article.original") }</a>
+					<button type="button" class="btn btn--quiet" popovertarget="delete-confirm">{ i18n.T(ctx, "article.delete") }</button>
+					<div class="confirm" id="delete-confirm" popover>
+						<p>{ i18n.T(ctx, "article.delete.confirm") }</p>
+						<div class="confirm__actions">
+							@postButton("/articles/"+v.ID+"/delete", i18n.T(ctx, "article.delete.yes"), "btn", nil)
+							<button type="button" class="btn btn--quiet" popovertarget="delete-confirm" popovertargetaction="hide">{ i18n.T(ctx, "article.delete.no") }</button>
+						</div>
+					</div>
 				</footer>
 			</main>
 		</div>

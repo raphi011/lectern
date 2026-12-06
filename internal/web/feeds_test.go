@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"fmt"
 	"html"
 	"io"
 	"mime/multipart"
@@ -9,9 +10,11 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/raphi011/lectern/internal/article"
 	"github.com/raphi011/lectern/internal/config"
 	"github.com/raphi011/lectern/internal/store"
 	"github.com/raphi011/lectern/internal/store/storetest"
@@ -79,7 +82,7 @@ func TestFeeds(t *testing.T) {
 		// list of open ones.
 		if status, read, _ := b.post(entry, nil); status != http.StatusSeeOther || read != strings.TrimSuffix(entry, "/save") {
 			t.Fatalf("save entry = %d %q", status, read)
-		} else if _, _, body := b.get(read); !strings.Contains(body, "Slow bread") {
+		} else if _, _, body := b.open(read); !strings.Contains(body, "Slow bread") {
 			t.Errorf("saved entry does not open in the reader:\n%s", body)
 		}
 		if _, _, body := b.get(loc); strings.Contains(body, "Slow bread") || !strings.Contains(body, "1 left") {
@@ -184,6 +187,98 @@ func TestFeeds(t *testing.T) {
 	})
 }
 
+func TestFeedPaging(t *testing.T) {
+	storetest.Each(t, func(t *testing.T, db *store.DB) {
+		b := newApp(t, db, config.Config{})
+		b.setup()
+		site := testSite(t)
+		const total = article.PageSize + 5
+		blog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/atom+xml")
+			_, _ = io.WriteString(w, `<feed xmlns="http://www.w3.org/2005/Atom"><title>Busy blog</title>`)
+			for i := range total {
+				_, _ = fmt.Fprintf(w, `<entry><title>Post %d</title><link href="%s/p%d"/></entry>`, i, site.URL, i)
+			}
+			_, _ = io.WriteString(w, `</feed>`)
+		}))
+		t.Cleanup(blog.Close)
+
+		_, loc, _ := b.post("/feeds", url.Values{"url": {blog.URL + "/atom"}})
+		entries := regexp.MustCompile(`id="entry-[0-9a-f-]{36}"`)
+		older := regexp.MustCompile(`href="([^"]+)">Older entries`)
+		_, _, body := b.get(loc)
+		next := older.FindStringSubmatch(body)
+		if n := len(entries.FindAllString(body, -1)); n != article.PageSize || next == nil {
+			t.Fatalf("first page: %d entries, next %q", n, next)
+		}
+		_, _, body = b.get(html.UnescapeString(next[1]))
+		if n := len(entries.FindAllString(body, -1)); n != total-article.PageSize || older.MatchString(body) || !strings.Contains(body, "Post "+strconv.Itoa(total-1)) {
+			t.Errorf("second page: %d entries\n%s", n, body)
+		}
+	})
+}
+
+func TestDeleteArticle(t *testing.T) {
+	storetest.Each(t, func(t *testing.T, db *store.DB) {
+		b := newApp(t, db, config.Config{})
+		b.setup()
+		site := testSite(t)
+		blog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/atom+xml")
+			_, _ = io.WriteString(w, `<feed xmlns="http://www.w3.org/2005/Atom"><title>Bread blog</title>
+<entry><title>Quick rolls</title><link href="`+site.URL+`/rolls"/></entry></feed>`)
+		}))
+		t.Cleanup(blog.Close)
+
+		// A pasted link goes for good, and only its owner can delete it. Its
+		// image goes once no other article shows it.
+		_, loc, _ := b.post("/articles", url.Values{"url": {site.URL + "/bread"}})
+		_, twin, _ := b.post("/articles", url.Values{"url": {site.URL + "/bread-again"}})
+		_, _, body := b.open(loc)
+		img := regexp.MustCompile(`src="(/img/[0-9a-f]{64}\.png)"`).FindStringSubmatch(body)
+		if img == nil || !strings.Contains(body, "Delete for good") {
+			t.Fatalf("reader lacks the image or the delete prompt:\n%s", body)
+		}
+		other := newUserBrowser(t, b, db, "ben")
+		if status, _, _ := other.post(loc+"/delete", nil); status != http.StatusNotFound {
+			t.Errorf("delete by another user = %d", status)
+		}
+		if status, to, _ := b.post(loc+"/delete", nil); status != http.StatusSeeOther || to != "/library" {
+			t.Errorf("delete = %d %q", status, to)
+		}
+		if status, _, _ := b.open(loc); status != http.StatusNotFound {
+			t.Errorf("deleted article = %d", status)
+		}
+		if status, _, _ := b.post(loc+"/delete", nil); status != http.StatusNotFound {
+			t.Errorf("second delete = %d", status)
+		}
+		if status, _, _ := b.get(img[1]); status != http.StatusOK {
+			t.Errorf("image another article shows = %d", status)
+		}
+		b.post(twin+"/delete", nil)
+		if status, _, _ := b.get(img[1]); status != http.StatusNotFound {
+			t.Errorf("image of deleted articles = %d", status)
+		}
+
+		// One from a followed feed stays as an archived entry, or the feed
+		// would list it as new again. It keeps the title its page gave it.
+		_, feed, _ := b.post("/feeds", url.Values{"url": {blog.URL + "/atom"}})
+		_, _, body = b.get(feed)
+		entry := regexp.MustCompile(`action="(/articles/[0-9a-f-]{36})/save"`).FindStringSubmatch(body)[1]
+		b.post(entry+"/save", nil)
+		b.post(entry+"/delete", nil)
+		if _, _, body := b.get("/library"); strings.Contains(body, "Slow bread") {
+			t.Errorf("library after deleting:\n%s", body)
+		}
+		if _, _, body := b.get(feed); !strings.Contains(body, "up to date") {
+			t.Errorf("deleted entry is open again:\n%s", body)
+		}
+		if _, _, body := b.get(feed + "?all=1"); !strings.Contains(body, "Slow bread") || strings.Contains(body, "In library") {
+			t.Errorf("deleted entry in the full list:\n%s", body)
+		}
+	})
+}
+
 func TestImportInstapaper(t *testing.T) {
 	storetest.Each(t, func(t *testing.T, db *store.DB) {
 		b := newApp(t, db, config.Config{})
@@ -210,8 +305,8 @@ func TestImportInstapaper(t *testing.T) {
 		if !strings.Contains(body, "Alpha") || !strings.Contains(body, "Tagged recipes") {
 			t.Errorf("tag filter:\n%s", body)
 		}
-		read := regexp.MustCompile(`href="(/articles/[0-9a-f-]{36})"`).FindStringSubmatch(body)
-		if _, _, body := b.get(read[1]); !strings.Contains(body, `href="/library?tag=Recipes"`) {
+		read := regexp.MustCompile(`href="(/articles/[^"/]+)"`).FindStringSubmatch(body)
+		if _, _, body := b.open(read[1]); !strings.Contains(body, `href="/library?tag=Recipes"`) {
 			t.Errorf("reader shows no tag link:\n%s", body)
 		}
 	})

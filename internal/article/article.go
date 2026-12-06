@@ -13,6 +13,7 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -138,11 +139,11 @@ func (s *Service) save(ctx context.Context, sc store.Scoped, rawURL string, html
 	err = sc.Tx(ctx, func(ctx context.Context, q store.Querier) error {
 		// A concurrent save of the same link inserts nothing here and
 		// finds the other's row below.
-		if _, err := q.Exec(ctx, `INSERT INTO articles (id, user_id, url, url_key, title, site, author, excerpt, markdown,
+		if _, err := q.Exec(ctx, `INSERT INTO articles (id, short_id, user_id, url, url_key, title, site, author, excerpt, markdown,
 				word_count, fetch_status, fetch_error, saved_at, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, '', '', '', 0, 'pending', '', ?, ?, ?)
+			VALUES (?, ?, ?, ?, ?, ?, ?, '', '', '', 0, 'pending', '', ?, ?, ?)
 			ON CONFLICT (user_id, url_key) DO NOTHING`,
-			id, sc.UserID(), u.String(), Key(u), u.String(), strings.TrimPrefix(u.Hostname(), "www."), now, now, now); err != nil {
+			id, ShortID(id), sc.UserID(), u.String(), Key(u), u.String(), strings.TrimPrefix(u.Hostname(), "www."), now, now, now); err != nil {
 			return err
 		}
 		if err := q.QueryRow(ctx, `SELECT id, fetch_status FROM articles WHERE user_id = ? AND url_key = ?`,
@@ -260,6 +261,79 @@ func SetArchived(ctx context.Context, sc store.Scoped, id uuid.UUID, on bool, no
 // SetStarred stars or unstars an article.
 func SetStarred(ctx context.Context, sc store.Scoped, id uuid.UUID, on bool, now time.Time) error {
 	return setFlag(ctx, sc, id, "starred_at", on, now)
+}
+
+// Delete removes an article for good: its text, tags, stored page and the
+// images no other article of the user shows (images are stored once per
+// content, so two articles with the same picture share a file). An article
+// of a feed the user still follows stays as an archived entry without text,
+// as the feed would otherwise bring it back as a new one.
+func (s *Service) Delete(ctx context.Context, sc store.Scoped, id uuid.UUID) error {
+	now := store.T(s.now())
+	var unused []string
+	err := sc.Tx(ctx, func(ctx context.Context, q store.Querier) error {
+		var markdown string
+		err := q.QueryRow(ctx, `SELECT markdown FROM articles WHERE user_id = ? AND id = ?`, sc.UserID(), id).Scan(&markdown)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := deleteRow(ctx, q, sc.UserID(), id, now); err != nil {
+			return err
+		}
+		images := imageRef.FindAllString(markdown, -1)
+		slices.Sort(images)
+		unused = unused[:0] // the transaction may run again
+		for _, ref := range slices.Compact(images) {
+			var n int
+			if err := q.Get(ctx, &n, `SELECT COUNT(*) FROM articles WHERE user_id = ? AND markdown LIKE ?`,
+				sc.UserID(), "%"+ref+"%"); err != nil {
+				return err
+			}
+			if n == 0 {
+				unused = append(unused, strings.TrimPrefix(ref, ImagePath))
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if err != nil {
+		return fmt.Errorf("article: delete: %w", err)
+	}
+	if err := s.files.removeHTML(sc.UserID(), id); err != nil {
+		return fmt.Errorf("article: delete page: %w", err)
+	}
+	// An article saved at this very moment with one of these images would
+	// lose it; fetching it again brings the image back.
+	for _, name := range unused {
+		if err := s.files.removeImage(sc.UserID(), name); err != nil {
+			return fmt.Errorf("article: delete image: %w", err)
+		}
+	}
+	return nil
+}
+
+// deleteRow deletes an article's row, or empties it when it is a feed's.
+func deleteRow(ctx context.Context, q store.Querier, user, id uuid.UUID, now store.Time) error {
+	res, err := q.Exec(ctx, `UPDATE articles SET saved_at = NULL, archived_at = COALESCE(archived_at, ?),
+				starred_at = NULL, opened_at = NULL, author = '', fetched_url = '', markdown = '', word_count = 0,
+				reading_position = 0, fetch_status = 'pending', fetch_error = '', updated_at = ?
+			WHERE user_id = ? AND id = ? AND feed_id IS NOT NULL`, now, now, user, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n > 0 {
+		_, err = q.Exec(ctx, `DELETE FROM article_tags WHERE user_id = ? AND article_id = ?`, user, id)
+		return err
+	}
+	_, err = q.Exec(ctx, `DELETE FROM articles WHERE user_id = ? AND id = ?`, user, id)
+	return err
 }
 
 // MaxPosition is the reading position at the end of an article.
