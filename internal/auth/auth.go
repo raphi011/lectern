@@ -99,11 +99,13 @@ type Identity struct {
 	UserID    uuid.UUID
 	Role      Role
 
-	Username    string
-	Name        string
-	Email       string
-	Theme       string
-	ArticleFont string
+	Username     string
+	Name         string
+	Email        string
+	Theme        string
+	ArticleFont  string
+	ArticleSize  string
+	ArticleWidth string
 	// Language is the user's UI language, or empty to follow the browser.
 	Language string
 }

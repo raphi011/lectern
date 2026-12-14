@@ -28,6 +28,8 @@ type Page struct {
 	// Theme is "light", "dark", or empty for the system preference.
 	Theme string
 	ArticleFont string
+	ArticleSize string
+	ArticleWidth string
 	// User is the signed-in user, or nil.
 	User *Viewer
 	// Wide gives the content room for a side column on wide screens.
@@ -184,7 +186,33 @@ templ Account(p Page, v AccountView) {
 		<section class="section" id="reading" aria-labelledby="reading-title">
 			<h2 class="section__title" id="reading-title">{ i18n.T(ctx, "reading.title") }</h2>
 			<form class="form" action="/account/reading" method="post">
-				<div class="font-options" role="radiogroup" aria-labelledby="reading-title">
+				<div class="reading-fields">
+					<label class="field">
+						<span class="field__label">{ i18n.T(ctx, "reading.size") }</span>
+						<select class="input" name="article_size">
+							for _, size := range []string{"small", "standard", "large", "largest"} {
+								<option value={ size } selected?={ p.ArticleSize == size }>{ i18n.T(ctx, i18n.Key("reading."+size)) }</option>
+							}
+						</select>
+						if v.Form.Error("article_size") != "" {
+							<span class="field__error" role="alert">{ v.Form.Error("article_size") }</span>
+						}
+					</label>
+					<label class="field">
+						<span class="field__label">{ i18n.T(ctx, "reading.width") }</span>
+						<select class="input" name="article_width" aria-describedby="width-hint">
+							for _, width := range []string{"narrow", "standard", "wide"} {
+								<option value={ width } selected?={ p.ArticleWidth == width }>{ i18n.T(ctx, i18n.Key("reading."+width)) }</option>
+							}
+						</select>
+						<span class="field__hint" id="width-hint">{ i18n.T(ctx, "reading.widthHint") }</span>
+						if v.Form.Error("article_width") != "" {
+							<span class="field__error" role="alert">{ v.Form.Error("article_width") }</span>
+						}
+					</label>
+				</div>
+				<span class="field__label" id="font-label">{ i18n.T(ctx, "reading.font") }</span>
+				<div class="font-options" role="radiogroup" aria-labelledby="font-label">
 					for _, font := range []struct{ id, name string }{{"literata", "Literata"}, {"newsreader", "Newsreader"}, {"source-serif-4", "Source Serif 4"}, {"source-sans-3", "Source Sans 3"}} {
 						<label class="font-choice" data-font={ font.id }>
 							<input type="radio" name="article_font" value={ font.id } checked?={ p.ArticleFont == font.id } required/>

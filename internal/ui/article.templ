@@ -269,7 +269,7 @@ templ archiveIcon() {
 // Reader shows one article in a reading column, without the app shell.
 templ Reader(p Page, v ReaderView) {
 	@document(p) {
-		<div class="reader" data-font={ p.ArticleFont }>
+		<div class="reader" data-font={ p.ArticleFont } data-size={ p.ArticleSize } data-width={ p.ArticleWidth }>
 			<header class="reader__bar">
 				@backLink("/library", i18n.T(ctx, "nav.library"))
 				<div class="reader__actions">

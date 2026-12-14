@@ -56,6 +56,6 @@ Single sign-on creates an account for every identity the provider lets through, 
 
 `mise run gen|fix|lint|test`. Conventions and product decisions are in [AGENTS.md](AGENTS.md).
 
-Choose the article font in Settings. The choice follows your account across devices. Code samples always use Source Code Pro.
+Choose the article font, text size and column width under Settings → Reading. These preferences follow your account across devices. Code samples always use Source Code Pro.
 
 The bundled fonts, Literata, Newsreader, Source Serif 4, Source Sans 3 and Source Code Pro, are licensed under the SIL Open Font License 1.1.

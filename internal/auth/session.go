@@ -67,18 +67,20 @@ func (s *Service) SignIn(ctx context.Context, username, password, userAgent stri
 
 // sessionRow is the joined row Authenticate loads.
 type sessionRow struct {
-	ID          string
-	UserID      uuid.UUID
-	ExpiresAt   store.Time
-	LastSeenAt  store.Time
-	CreatedAt   store.Time
-	Role        Role
-	Username    string
-	Name        string
-	Email       *string
-	Theme       string
-	ArticleFont string
-	Language    *string
+	ID           string
+	UserID       uuid.UUID
+	ExpiresAt    store.Time
+	LastSeenAt   store.Time
+	CreatedAt    store.Time
+	Role         Role
+	Username     string
+	Name         string
+	Email        *string
+	Theme        string
+	ArticleFont  string
+	ArticleSize  string
+	ArticleWidth string
+	Language     *string
 }
 
 // Authenticate resolves a session token. When the session was last seen more
@@ -92,7 +94,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (id *Identity,
 	var row sessionRow
 	err = s.db.System().Read().Get(ctx, &row, `
 		SELECT s.id, s.user_id, s.expires_at, s.last_seen_at, s.created_at,
-		       u.role, u.username, u.name, u.email, u.theme, u.language, u.article_font
+		       u.role, u.username, u.name, u.email, u.theme, u.language, u.article_font, u.article_size, u.article_width
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.id = ?`, hashToken(token))
@@ -121,15 +123,17 @@ func (s *Service) Authenticate(ctx context.Context, token string) (id *Identity,
 	}
 
 	return &Identity{
-		SessionID:   row.ID,
-		UserID:      row.UserID,
-		Role:        row.Role,
-		Username:    row.Username,
-		Name:        row.Name,
-		Email:       deref(row.Email),
-		Theme:       row.Theme,
-		ArticleFont: row.ArticleFont,
-		Language:    deref(row.Language),
+		SessionID:    row.ID,
+		UserID:       row.UserID,
+		Role:         row.Role,
+		Username:     row.Username,
+		Name:         row.Name,
+		Email:        deref(row.Email),
+		Theme:        row.Theme,
+		ArticleFont:  row.ArticleFont,
+		ArticleSize:  row.ArticleSize,
+		ArticleWidth: row.ArticleWidth,
+		Language:     deref(row.Language),
 	}, refreshed, nil
 }
 
