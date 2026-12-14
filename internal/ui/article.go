@@ -42,6 +42,7 @@ type ArticleRow struct {
 	Path    string
 	Title   string
 	Site    string
+	Excerpt string
 	Minutes int
 	// Saved is the already-formatted date it was saved.
 	Saved    string

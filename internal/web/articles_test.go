@@ -180,3 +180,31 @@ func newUserBrowser(t *testing.T, b *browser, db *store.DB, name string) *browse
 }
 
 func newJar() (http.CookieJar, error) { return cookiejar.New(nil) }
+
+func TestArticleFont(t *testing.T) {
+	storetest.Each(t, func(t *testing.T, db *store.DB) {
+		b := newApp(t, db, config.Config{})
+		b.setup()
+		_, loc, _ := b.post("/articles", url.Values{"url": {testSite(t).URL + "/bread"}})
+		check := func(font string) {
+			t.Helper()
+			if status, _, body := b.open(loc); status != http.StatusOK || !strings.Contains(body, `class="reader" data-font="`+font+`"`) {
+				t.Fatalf("reader missing %q, status %d", font, status)
+			}
+			if _, _, body := b.get("/account"); !strings.Contains(body, `name="article_font" value="`+font+`" checked`) {
+				t.Fatalf("missing selection %q", font)
+			}
+		}
+		check("literata")
+		for _, font := range []string{"newsreader", "source-serif-4", "literata", "source-sans-3"} {
+			if status, _, _ := b.post("/account/reading", url.Values{"article_font": {font}}); status != http.StatusSeeOther {
+				t.Fatalf("save %q = %d", font, status)
+			}
+			check(font)
+		}
+		if status, _, _ := b.post("/account/reading", url.Values{"article_font": {"unknown"}}); status != http.StatusUnprocessableEntity {
+			t.Fatalf("invalid font = %d", status)
+		}
+		check("source-sans-3")
+	})
+}

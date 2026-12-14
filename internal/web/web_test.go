@@ -349,6 +349,7 @@ func TestRoutes(t *testing.T) {
 		"GET /mcp",
 		"DELETE /mcp",
 		"GET /account",
+		"POST /account/reading",
 	}
 	if !slices.Equal(r.patterns, want) {
 		t.Errorf("routes =\n%s\nwant\n%s", strings.Join(r.patterns, "\n"), strings.Join(want, "\n"))
