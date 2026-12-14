@@ -11,7 +11,8 @@ import (
 // Library is the save form and one list of the user's articles.
 templ Library(p Page, v LibraryView) {
 	@Layout(p) {
-		<form class="save" method="post" action="/articles" novalidate>
+		<form class="save save--link" method="post" action="/articles" novalidate>
+			<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 14l4-4M8 11l-2 2a4 4 0 0 0 6 6l3-3M16 13l2-2a4 4 0 0 0-6-6l-3 3"></path></svg>
 			<label class="visually-hidden" for="url">{ i18n.T(ctx, "library.save.label") }</label>
 			<input
 				class="input save__input"
@@ -41,9 +42,9 @@ templ Library(p Page, v LibraryView) {
 				@filterLink(libraryURL("archive", v.Tag), i18n.T(ctx, "library.view.archive"), v.View == "archive")
 			</nav>
 			<div class="toolbar__actions">
-				<a class="text-btn text-btn--plain library__tags" href="/tags">
+				<a aria-label={ i18n.T(ctx, "nav.tags") } class="text-btn text-btn--plain library__tags" href="/tags">
 					@tagIcon("icon")
-					{ i18n.T(ctx, "nav.tags") }
+					<span class="text-btn__label">{ i18n.T(ctx, "nav.tags") }</span>
 				</a>
 				if v.View == "unread" && v.Tag == "" && len(v.Articles) > 0 {
 					<a class="text-btn text-btn--plain" href="/library/unread.epub" download aria-label={ i18n.T(ctx, "library.epub") } title={ i18n.T(ctx, "library.epub") }>
@@ -129,7 +130,6 @@ templ articleList(rows []ArticleRow, back string) {
 		for _, a := range rows {
 			<li class="article-row">
 				<div class="article-row__main">
-					<a class="article-row__title" href={ templ.SafeURL(a.Path) }>{ a.Title }</a>
 					<div class="meta">
 						<span>{ a.Site }</span>
 						if a.Failed {
@@ -141,6 +141,10 @@ templ articleList(rows []ArticleRow, back string) {
 						}
 						<span>{ a.Saved }</span>
 					</div>
+					<a class="article-row__title" href={ templ.SafeURL(a.Path) }>{ a.Title }</a>
+					if a.Excerpt != "" && a.Excerpt != a.Title && !a.Failed && !a.Pending {
+						<p class="article-row__excerpt">{ a.Excerpt }</p>
+					}
 				</div>
 				<div class="article-row__actions">
 					@starButton(a.ID, a.Starred, back)
@@ -265,7 +269,7 @@ templ archiveIcon() {
 // Reader shows one article in a reading column, without the app shell.
 templ Reader(p Page, v ReaderView) {
 	@document(p) {
-		<div class="reader">
+		<div class="reader" data-font={ p.ArticleFont }>
 			<header class="reader__bar">
 				@backLink("/library", i18n.T(ctx, "nav.library"))
 				<div class="reader__actions">

@@ -22,7 +22,7 @@ templ authPage(p Page, lead string) {
 	@document(p) {
 		<main class="auth">
 			<div class="auth__card">
-				<p class="auth__brand">Lectern</p>
+				<p class="auth__brand">@brand()</p>
 				<h1 class="auth__title">{ p.Title }</h1>
 				<p class="auth__lead">{ lead }</p>
 				{ children... }

@@ -85,6 +85,7 @@ func (s *Server) articleRows(ctx context.Context, articles []article.Article) []
 			Path:     article.Path(a.ID, a.Title),
 			Title:    a.Title,
 			Site:     a.Site,
+			Excerpt:  a.Excerpt,
 			Minutes:  a.Minutes(),
 			Saved:    s.dateLabel(ctx, savedAt(a)),
 			Starred:  a.StarredAt != nil,
@@ -217,7 +218,7 @@ func (s *Server) renderReader(w http.ResponseWriter, r *http.Request, status int
 	if a.PublishedAt != nil {
 		v.Published = s.dateLabel(ctx, a.PublishedAt.Time)
 	}
-	s.render(w, r, status, ui.Reader(ui.Page{Title: a.Title, Theme: s.page(r, "", ui.NavNone).Theme}, v))
+	s.render(w, r, status, ui.Reader(s.page(r, a.Title, ui.NavNone), v))
 }
 
 // fetchProblem explains why an article has no text, or returns "".

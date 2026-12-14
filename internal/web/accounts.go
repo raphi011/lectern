@@ -220,3 +220,23 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 	s.auth.ClearSessionCookie(w, r)
 	seeOther(w, r, "/signin")
 }
+
+func (s *Server) setArticleFont(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	sc, err := s.db.Scope(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	f := formOf(r, "article_font")
+	err = auth.SetArticleFont(ctx, sc, f.Value("article_font"), s.now())
+	if f, ok := withErrors(ctx, f, err); ok {
+		s.renderAccount(w, r, http.StatusUnprocessableEntity, f, "")
+		return
+	}
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	seeOther(w, r, "/account#reading")
+}
