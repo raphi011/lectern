@@ -221,15 +221,15 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 	seeOther(w, r, "/signin")
 }
 
-func (s *Server) setArticleFont(w http.ResponseWriter, r *http.Request) {
+func (s *Server) setReadingPreferences(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	sc, err := s.db.Scope(ctx)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	f := formOf(r, "article_font")
-	err = auth.SetArticleFont(ctx, sc, f.Value("article_font"), s.now())
+	f := formOf(r, "article_font", "article_size", "article_width")
+	err = auth.SetReadingPreferences(ctx, sc, f.Value("article_font"), f.Value("article_size"), f.Value("article_width"), s.now())
 	if f, ok := withErrors(ctx, f, err); ok {
 		s.renderAccount(w, r, http.StatusUnprocessableEntity, f, "")
 		return

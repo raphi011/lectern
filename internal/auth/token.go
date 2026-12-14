@@ -85,20 +85,22 @@ func (s *Service) AuthenticateToken(ctx context.Context, token string) (*Identit
 		return nil, ErrNoToken
 	}
 	var row struct {
-		ID          uuid.UUID
-		LastUsedAt  *store.Time
-		SignedInAt  *store.Time
-		UserID      uuid.UUID
-		Role        Role
-		Username    string
-		Name        string
-		Email       *string
-		Theme       string
-		ArticleFont string
-		Language    *string
+		ID           uuid.UUID
+		LastUsedAt   *store.Time
+		SignedInAt   *store.Time
+		UserID       uuid.UUID
+		Role         Role
+		Username     string
+		Name         string
+		Email        *string
+		Theme        string
+		ArticleFont  string
+		ArticleSize  string
+		ArticleWidth string
+		Language     *string
 	}
 	err := s.db.System().Read().Get(ctx, &row, `
-		SELECT t.id, t.last_used_at, u.signed_in_at, t.user_id, u.role, u.username, u.name, u.email, u.theme, u.language, u.article_font
+		SELECT t.id, t.last_used_at, u.signed_in_at, t.user_id, u.role, u.username, u.name, u.email, u.theme, u.language, u.article_font, u.article_size, u.article_width
 		FROM api_tokens t
 		JOIN users u ON u.id = t.user_id
 		WHERE t.token_hash = ?`, hashToken(token))
@@ -122,13 +124,15 @@ func (s *Service) AuthenticateToken(ctx context.Context, token string) (*Identit
 		}
 	}
 	return &Identity{
-		UserID:      row.UserID,
-		Role:        row.Role,
-		Username:    row.Username,
-		Name:        row.Name,
-		Email:       deref(row.Email),
-		Theme:       row.Theme,
-		ArticleFont: row.ArticleFont,
-		Language:    deref(row.Language),
+		UserID:       row.UserID,
+		Role:         row.Role,
+		Username:     row.Username,
+		Name:         row.Name,
+		Email:        deref(row.Email),
+		Theme:        row.Theme,
+		ArticleFont:  row.ArticleFont,
+		ArticleSize:  row.ArticleSize,
+		ArticleWidth: row.ArticleWidth,
+		Language:     deref(row.Language),
 	}, nil
 }

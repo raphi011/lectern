@@ -181,30 +181,52 @@ func newUserBrowser(t *testing.T, b *browser, db *store.DB, name string) *browse
 
 func newJar() (http.CookieJar, error) { return cookiejar.New(nil) }
 
-func TestArticleFont(t *testing.T) {
+func TestReadingPreferences(t *testing.T) {
 	storetest.Each(t, func(t *testing.T, db *store.DB) {
 		b := newApp(t, db, config.Config{})
 		b.setup()
 		_, loc, _ := b.post("/articles", url.Values{"url": {testSite(t).URL + "/bread"}})
-		check := func(font string) {
+		other := newUserBrowser(t, b, db, "ben")
+		checkSettings := func(user *browser, font, size, width string) {
 			t.Helper()
-			if status, _, body := b.open(loc); status != http.StatusOK || !strings.Contains(body, `class="reader" data-font="`+font+`"`) {
-				t.Fatalf("reader missing %q, status %d", font, status)
+			_, _, body := user.get("/account")
+			if !strings.Contains(body, `name="article_font" value="`+font+`" checked`) {
+				t.Fatalf("missing font %q", font)
 			}
-			if _, _, body := b.get("/account"); !strings.Contains(body, `name="article_font" value="`+font+`" checked`) {
-				t.Fatalf("missing selection %q", font)
+			for name, value := range map[string]string{"article_size": size, "article_width": width} {
+				_, after, _ := strings.Cut(body, `name="`+name+`"`)
+				options, _, _ := strings.Cut(after, "</select>")
+				if !strings.Contains(options, `value="`+value+`" selected`) {
+					t.Fatalf("%s missing selection %q", name, value)
+				}
 			}
 		}
-		check("literata")
-		for _, font := range []string{"newsreader", "source-serif-4", "literata", "source-sans-3"} {
-			if status, _, _ := b.post("/account/reading", url.Values{"article_font": {font}}); status != http.StatusSeeOther {
-				t.Fatalf("save %q = %d", font, status)
+		check := func(font, size, width string) {
+			t.Helper()
+			attrs := `class="reader" data-font="` + font + `" data-size="` + size + `" data-width="` + width + `"`
+			if status, _, body := b.open(loc); status != http.StatusOK || !strings.Contains(body, attrs) {
+				t.Fatalf("reader missing %q, status %d", attrs, status)
 			}
-			check(font)
+			checkSettings(b, font, size, width)
 		}
-		if status, _, _ := b.post("/account/reading", url.Values{"article_font": {"unknown"}}); status != http.StatusUnprocessableEntity {
-			t.Fatalf("invalid font = %d", status)
+		check("literata", "standard", "standard")
+		for _, pref := range []struct{ font, size, width string }{
+			{"newsreader", "small", "narrow"}, {"source-serif-4", "largest", "standard"}, {"literata", "standard", "wide"}, {"source-sans-3", "large", "wide"},
+		} {
+			form := url.Values{"article_font": {pref.font}, "article_size": {pref.size}, "article_width": {pref.width}}
+			if status, _, _ := b.post("/account/reading", form); status != http.StatusSeeOther {
+				t.Fatalf("save %v = %d", pref, status)
+			}
+			check(pref.font, pref.size, pref.width)
 		}
-		check("source-sans-3")
+		checkSettings(other, "literata", "standard", "standard")
+		for _, field := range []string{"article_font", "article_size", "article_width"} {
+			form := url.Values{"article_font": {"literata"}, "article_size": {"small"}, "article_width": {"narrow"}}
+			form.Set(field, "unknown")
+			if status, _, _ := b.post("/account/reading", form); status != http.StatusUnprocessableEntity {
+				t.Fatalf("invalid %s = %d", field, status)
+			}
+			check("source-sans-3", "large", "wide")
+		}
 	})
 }

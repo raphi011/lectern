@@ -329,7 +329,7 @@ func (s *Server) routes(r *router) {
 	s.captureRoutes(r)
 	s.mcpRoutes(r)
 	r.read("/account", s.user(s.accountPage))
-	r.write(http.MethodPost, "/account/reading", s.user(s.setArticleFont))
+	r.write(http.MethodPost, "/account/reading", s.user(s.setReadingPreferences))
 
 	r.fallback(http.HandlerFunc(s.notFound))
 }
@@ -369,6 +369,8 @@ func (s *Server) page(r *http.Request, title string, nav ui.NavItem) ui.Page {
 	p := ui.Page{Title: title, Active: nav}
 	if id, ok := auth.FromContext(r.Context()); ok {
 		p.ArticleFont = id.ArticleFont
+		p.ArticleSize = id.ArticleSize
+		p.ArticleWidth = id.ArticleWidth
 		p.User = &ui.Viewer{Name: id.Name, Username: id.Username}
 		if id.Theme != "system" {
 			p.Theme = id.Theme
